@@ -46,6 +46,8 @@ class InferenceException extends IllegalArgumentException {
     static final String ZERO_AT = "%s[%s] is zero";
     /** Error message for "invalid significance" condition when "x not in (0, 0.5]". */
     static final String INVALID_SIGNIFICANCE = "Not a significance: %s is out of range (0, 0.5]";
+    /** Error message for "invalid relative tolerance" condition when "x not in [0, 0.1]". */
+    static final String INVALID_TOLERANCE = "Not a relative tolerance: %s is out of range [0, 0.1]";
     /** Error message for "not strictly positive" condition when "{@code x <= 0}". */
     static final String NOT_STRICTLY_POSITIVE = "Number %s is not greater than 0";
     /** Error message for "not finite" condition when "{@code x}" is not finite. */

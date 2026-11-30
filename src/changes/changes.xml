@@ -53,6 +53,17 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="fix" due-to="Alex Herbert, Eran Shaham" issue="STATISTICS-104">
+        "inference": Use a tolerance for comparisons subject to imprecision.
+        This changes the BinomialTest, FisherExactTest and UnconditionedExactTest.
+        All these tests require comparison of values that may be subject
+        to rounding errors. If the less-than-or-equal-to comparison fails on values
+        that should be exactly equal the p-value for the statistic can have high error.
+        Adding a tolerance to comparisons fixes the test. This is a behavioural change
+        to handle imprecision in values used within the inference test. Previous
+        behaviour can be restored by setting the tolerances to zero using the provided
+        configuration methods.
+      </action>
       <action dev="aherbert" type="add" due-to="Alex Herbert" issue="STATISTICS-101">
         "ZetaDistribution": Add a zeta distribution. This is the large N limit
         of the ZipfDistribution.

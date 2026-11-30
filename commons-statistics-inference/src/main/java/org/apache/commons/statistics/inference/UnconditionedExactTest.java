@@ -80,6 +80,26 @@ import org.apache.commons.statistics.inference.BrentOptimizer.PointValuePair;
  * table if the counts are potentially large, or from untrusted input, and consider
  * switching to an alternative such as the {@link ChiSquareTest} or {@link GTest}.
  *
+ * <p><strong>Tolerances for equality comparisons</strong>
+ *
+ * <p>From version 1.4 this class has configurable tolerances for equality comparisons.
+ * Computing the p-value of the observed table requires identification of tables equal or
+ * more extreme than the input table. This test uses either a Z statistic or Fisher's
+ * p-value (Boschloo's test) for each candidate table to compare to the input table.
+ * Computation of the Z statistic is subject to small rounding errors where equal tables
+ * can have different Z statistics. Tables can be considered equal using a Z
+ * unit-in-the-last place (ULP) tolerance. Computation of Fisher's p-value itself requires
+ * comparison of probabilities. These can be considered equal using a Fisher relative
+ * tolerance. Identification of more extreme tables in Boschloo's test compares the Fisher
+ * p-values. These can be considered equal using a Boschloo relative tolerance. By default
+ * these tolerances are non-zero. The tolerance values have been set using examples where
+ * requiring exact comparisons misclassifies candidate tables. In practice these
+ * situations occur when values that should be exactly equal cannot be computed to full
+ * {@code double} precision. The tolerances are equivalent to specifying the number of bits
+ * of precision in Z or p-values.
+ *
+ * <p>Behaviour of earlier versions can be reinstated using 0 for the tolerances.
+ *
  * <p>References:
  * <ol>
  * <li>
@@ -104,6 +124,10 @@ import org.apache.commons.statistics.inference.BrentOptimizer.PointValuePair;
  * @since 1.1
  */
 public final class UnconditionedExactTest {
+    /** Default relative tolerance for comparing probabilities using Boschloo's method. */
+    private static final double DEFAULT_BOSCHLOO_RELATIVE_TOLERANCE = 1e-14;
+    /** Default ULP tolerance for comparing Z values in the z pooled or unpooled methods. */
+    private static final int DEFAULT_Z_ULP_TOLERANCE = 2;
     /**
      * Default instance.
      *
@@ -115,7 +139,10 @@ public final class UnconditionedExactTest {
      * 31 points from SciPy by using 33 points by default.
      */
     private static final UnconditionedExactTest DEFAULT = new UnconditionedExactTest(
-        AlternativeHypothesis.TWO_SIDED, Method.BOSCHLOO, 33, true);
+        AlternativeHypothesis.TWO_SIDED, Method.BOSCHLOO, 33, true,
+        DEFAULT_BOSCHLOO_RELATIVE_TOLERANCE,
+        FisherExactTest.DEFAULT_RELATIVE_TOLERANCE,
+        DEFAULT_Z_ULP_TOLERANCE);
     /** Lower bound for the enumerated interval. The upper bound is {@code 1 - lower}. */
     private static final double LOWER_BOUND = 1e-5;
     /** Relative epsilon for the Brent solver. This is limited for a univariate function
@@ -154,6 +181,12 @@ public final class UnconditionedExactTest {
     private final int points;
     /** Option to optimize the best initial point(s). */
     private final boolean optimize;
+    /** Relative tolerance for probability comparison when computing Boschloo's test. */
+    private final double boschlooTolerance;
+    /** Relative tolerance for {@code p(other) <= p(candidate)} when computing Fisher's p-value. */
+    private final double fisherTolerance;
+    /** ULP tolerance for comparing Z values. */
+    private final int zUlpTolerance;
 
     /**
      * Enumerates methods to determine the more extreme tables.
@@ -202,6 +235,9 @@ public final class UnconditionedExactTest {
          * <p>The p-value for Fisher's test is computed using using the
          * {@link AlternativeHypothesis}. The more extreme tables are identified using
          * \( p(X) \le p(X_0) \).
+         *
+         * <p>For the two-sided test the computation of Fisher's p-value can use a tolerance
+         * for comparing the probabilities of tables.
          *
          * <p>This method is always uniformly more powerful than Fisher's test.
          *
@@ -269,7 +305,8 @@ public final class UnconditionedExactTest {
      * An expandable list of (x,y) values. This allows tracking 2D positions stored as
      * a single index.
      */
-    private static class XYList {
+    // package-private for testing
+    static final class XYList {
         /** The maximum size of array to allocate. */
         private final int max;
         /** Width, or maximum x value (exclusive). */
@@ -389,7 +426,7 @@ public final class UnconditionedExactTest {
      * values have been observed. This prevents storing a large number of NaN
      * candidates.
      */
-    static class Candidates {
+    static final class Candidates {
         /** The maximum size of array to allocate. */
         private final int max;
         /** Relative distance from lowest candidate. */
@@ -547,15 +584,24 @@ public final class UnconditionedExactTest {
      * @param method Method to identify more extreme tables.
      * @param points Number of initial points.
      * @param optimize Option to optimize the best initial point(s).
+     * @param boschlooTolerance Tolerance for comparing Fisher probabilities when computing Boschloo's test.
+     * @param fisherTolerance Tolerance for comparing table probabilities when computing Fisher's p-value.
+     * @param zUlpTolerance ULP tolerance for comparing Z values in the pooled/unpooled methods.
      */
     private UnconditionedExactTest(AlternativeHypothesis alternative,
                                    Method method,
                                    int points,
-                                   boolean optimize) {
+                                   boolean optimize,
+                                   double boschlooTolerance,
+                                   double fisherTolerance,
+                                   int zUlpTolerance) {
         this.alternative = alternative;
         this.method = method;
         this.points = points;
         this.optimize = optimize;
+        this.boschlooTolerance = boschlooTolerance;
+        this.fisherTolerance = fisherTolerance;
+        this.zUlpTolerance = zUlpTolerance;
     }
 
     /**
@@ -566,6 +612,9 @@ public final class UnconditionedExactTest {
      * <li>{@link Method#BOSCHLOO}</li>
      * <li>{@linkplain #withInitialPoints(int) points = 33}</li>
      * <li>{@linkplain #withOptimize(boolean) optimize = true}</li>
+     * <li>{@linkplain #withBoschlooRelativeTolerance(double) Boschloo relative tolerance = 1e-14}</li>
+     * <li>{@linkplain #withFisherRelativeTolerance(double) Fisher relative tolerance = 1e-14}</li>
+     * <li>{@linkplain #withZUlpTolerance(int) Z ULP tolerance = 2}</li>
      * </ul>
      *
      * @return default instance
@@ -581,7 +630,8 @@ public final class UnconditionedExactTest {
      * @return an instance
      */
     public UnconditionedExactTest with(AlternativeHypothesis v) {
-        return new UnconditionedExactTest(Objects.requireNonNull(v), method, points, optimize);
+        return new UnconditionedExactTest(Objects.requireNonNull(v), method, points, optimize,
+            boschlooTolerance, fisherTolerance, zUlpTolerance);
     }
 
     /**
@@ -591,7 +641,8 @@ public final class UnconditionedExactTest {
      * @return an instance
      */
     public UnconditionedExactTest with(Method v) {
-        return new UnconditionedExactTest(alternative, Objects.requireNonNull(v), points, optimize);
+        return new UnconditionedExactTest(alternative, Objects.requireNonNull(v), points, optimize,
+            boschlooTolerance, fisherTolerance, zUlpTolerance);
     }
 
     /**
@@ -615,7 +666,8 @@ public final class UnconditionedExactTest {
         if (v <= 1) {
             throw new InferenceException(InferenceException.X_LT_Y, v, 2);
         }
-        return new UnconditionedExactTest(alternative, method, v, optimize);
+        return new UnconditionedExactTest(alternative, method, v, optimize,
+            boschlooTolerance, fisherTolerance, zUlpTolerance);
     }
 
     /**
@@ -629,7 +681,108 @@ public final class UnconditionedExactTest {
      * @see #withInitialPoints(int)
      */
     public UnconditionedExactTest withOptimize(boolean v) {
-        return new UnconditionedExactTest(alternative, method, points, v);
+        return new UnconditionedExactTest(alternative, method, points, v,
+            boschlooTolerance, fisherTolerance, zUlpTolerance);
+    }
+
+    /**
+     * Return an instance with the configured relative tolerance for comparing
+     * the probability of the input table with alternative tables when computing
+     * Boschloo's test.
+     *
+     * <p>Note that Boschloo's test computes Fisher's p-value for each possible
+     * candidate table. These are then compared to the input table to identify
+     * more extreme tables.
+     *
+     * <p>The comparison uses:
+     *
+     * <p>{@code
+     * p(candidate) <= p(input) * (1 + tolerance)
+     * }</p>
+     *
+     * <p>The use of a tolerance allows for small errors when computing the probabilities
+     * to compare.
+     *
+     * <p>Note: Setting the tolerance to zero will restore behaviour from version 1.3.
+     * This can misclassify alternative tables as less extreme due to rounding errors,
+     * and the error in the p-value for the test statistic can be large.
+     *
+     * <p>The computation of the Fisher p-values also compares probability values,
+     * the tolerance for which can be set using {@link #withFisherRelativeTolerance(double)}.
+     *
+     * @param v Value.
+     * @return an instance
+     * @throws IllegalArgumentException if {@code v} is not in the range
+     * {@code [0, 0.1]}
+     * @since 1.4
+     */
+    public UnconditionedExactTest withBoschlooRelativeTolerance(double v) {
+        Arguments.checkTolerance(v);
+        return new UnconditionedExactTest(alternative, method, points, optimize,
+            v, fisherTolerance, zUlpTolerance);
+    }
+
+    /**
+     * Return an instance with the configured relative tolerance for comparing
+     * the probability of the candidate table with alternative tables when computing
+     * Fisher's p-value. This setting affects the two-sided hypothesis test
+     * using Boschloo's test.
+     *
+     * <p>Note that Boschloo's test computes Fisher's p-value for each possible
+     * candidate table. Computation of a single Fisher p-value compares the probability
+     * of that candidate table against all others.
+     *
+     * <p>The comparison uses:
+     *
+     * <p>{@code
+     * p(other) <= p(candidate) * (1 + tolerance)
+     * }</p>
+     *
+     * <p>The use of a tolerance allows for small errors when computing the probabilities
+     * to compare.
+     *
+     * <p>Note: Setting the tolerance to zero will restore behaviour from version 1.3.
+     * This can misclassify alternative tables as less extreme due to rounding errors,
+     * and the error in the Fisher p-value can be large.
+     *
+     * <p>The Fisher p-values for all possible candidate tables are used to identify
+     * tables more extreme than the input table. This also compares probability values,
+     * the tolerance for which can be set using {@link #withBoschlooRelativeTolerance(double)}.
+     *
+     * @param v Value.
+     * @return an instance
+     * @throws IllegalArgumentException if {@code v} is not in the range
+     * {@code [0, 0.1]}
+     * @see FisherExactTest
+     * @see FisherExactTest#withRelativeTolerance(double)
+     * @since 1.4
+     */
+    public UnconditionedExactTest withFisherRelativeTolerance(double v) {
+        Arguments.checkTolerance(v);
+        return new UnconditionedExactTest(alternative, method, points, optimize,
+            boschlooTolerance, v, zUlpTolerance);
+    }
+
+    /**
+     * Return an instance with the configured unit-in-the-last place (ULP) tolerance for comparing
+     * the Z values when computing a Z-test.
+     *
+     * <p>Note that computation of the Z value is subject to rounding errors. The Z for all
+     * possible candidate tables are used to identify tables more extreme than the input table.
+     * The use of a tolerance allows for small errors when computing the Z values
+     * to compare.
+     *
+     * <p>Note: Setting the tolerance to zero will restore behaviour from version 1.3.
+     *
+     * @param v Value.
+     * @return an instance
+     * @throws IllegalArgumentException if {@code v} is negative
+     * @since 1.4
+     */
+    public UnconditionedExactTest withZUlpTolerance(int v) {
+        Arguments.checkNonNegative(v);
+        return new UnconditionedExactTest(alternative, method, points, optimize,
+            boschlooTolerance, fisherTolerance, v);
     }
 
     /**
@@ -655,9 +808,9 @@ public final class UnconditionedExactTest {
         // Exhaustive switch statement
         switch (method) {
         case Z_POOLED:
-            return statisticZ(a, b, m, n, true);
+            return statisticZ(a, b, m, n, true, true);
         case Z_UNPOOLED:
-            return statisticZ(a, b, m, n, false);
+            return statisticZ(a, b, m, n, false, true);
         case BOSCHLOO:
             return statisticBoschloo(a, b, m, n);
         }
@@ -735,27 +888,66 @@ public final class UnconditionedExactTest {
     /**
      * Compute the statistic from a Z-test.
      *
+     * <pre>
+     * z = (p1 - p0) / sqrt(v)   ;   v = variance
+     *   = (a/m - b/n) / sqrt(v)
+     *   = (n*a - m*b) / (m*n) / sqrt(v)
+     * </pre>
+     *
+     * <p>The computation can be computed without the normalization division by (n*m).
+     * In this case the returned z statistic is too large. It can be compared to other
+     * z-statistics with less rounding error. The numerator is exact as a long.
+     * The denominator sqrt(v) may be inexact and there is rounding error of the
+     * rational number p / q.
+     *
      * @param a Observed value for a.
      * @param b Observed value for b.
      * @param m Column sum m.
      * @param n Column sum n.
      * @param pooled true to use a pooled variance.
+     * @param normalize true to use normalized p0 and p1
      * @return z
      */
-    private static double statisticZ(int a, int b, int m, int n, boolean pooled) {
-        final double p0 = (double) a / m;
-        final double p1 = (double) b / n;
+    private static double statisticZ(int a, int b, int m, int n, boolean pooled, boolean normalize) {
+        // This computation suffers from rounding error.
+        // Use rational numbers where the numerator is exact. Rounding error
+        // is from the division and potentially inexact denominator.
+        // Note that the product m*n < 2^31 as this is limited by the maximum number of tables.
+        // Tables require m+n < 2^31 and integer sums will not overflow.
+        // p0 = a/m, p1 = b/n. Use a common denominator m*n.
+        final long p0n = (long) n * a;
+        final long p1n = (long) m * b;
         // Avoid NaN generation 0 / 0 when the variance is 0
-        if (p0 != p1) {
+        if (p0n != p1n) {
             final double variance;
+            final double mn = (double) m * n;
             if (pooled) {
-                // Integer sums will not overflow
-                final double p = (double) (a + b) / (m + n);
-                variance = p * (1 - p) * (1.0 / m + 1.0 / n);
+                // p = (a+b) / (m+n)
+                // v = p * (1-p) * (1/m + 1/n)
+                // [ (a+b) * ((m+n)-(a+b)) / (m+n)^2 ] * ((m+n) / (m*n))
+                // The numerator is an exact long. The error is by rounding a constant division.
+                variance = (a + b) * (long) (m + n - a - b) / (mn * (m + n));
             } else {
-                variance = p0 * (1 - p0) / m + p1 * (1 - p1) / n;
+                // v = p0 * (1 - p0) / m + p1 * (1 - p1) / n
+                // (p0 - p0^2) / m + (p1 - p1^2) / n
+                // (a/m - a^2/m^2) / m + (b/n - b^2/n^2) / n
+                // (m*a - a*a) / m^3 + (n*b - b*b) / n^3
+                // (n^3 * (m*a - a*a) + m^3 * (n*b - b*b)) / (m^3 * n^3)
+                // Use of the common denominator does not eliminate rounding error
+                // Here use the form where the numerators are exact longs. The cube is exact
+                // when the integer m or n <= 208063.
+                final double m3 = (double) m * m * m;
+                final double n3 = (double) n * n * n;
+                variance = ((long) m * a - (long) a * a) / m3 + ((long) n * b - (long) b * b) / n3;
             }
-            return (p0 - p1) / Math.sqrt(variance);
+            // z = (p0 - p1) / sqrt(variance)
+            // (a/m - b/n)
+            // (n*a - m*b) / (m*n)
+            // numerator is exact
+            // m*n is constant and may be exact
+            // variance is rounded
+            // Use an option to avoid the (m*n) factor.
+            return (p0n - p1n) / ((normalize ? mn : 1) * Math.sqrt(variance));
         }
         return 0;
     }
@@ -771,53 +963,70 @@ public final class UnconditionedExactTest {
      * @param tableList List to track more extreme tables.
      * @return observed z
      */
-    private double findExtremeTablesZ(int a, int b, int m, int n, boolean pooled, XYList tableList) {
-        final double statistic = statisticZ(a, b, m, n, pooled);
-        // Identify more extreme tables using the alternate hypothesis
+    // package-private for testing
+    double findExtremeTablesZ(int a, int b, int m, int n, boolean pooled, XYList tableList) {
+        // Identify more extreme tables using the alternate hypothesis.
+        // Note the computation of the z statistic suffers from rounding error.
+        // The less-than-or-equal test must allow for this.
+        // Use a statistic without the rounding error from division by the (m*n) constant.
+        final double testStatistic = statisticZ(a, b, m, n, pooled, false);
+        // Allowed tolerance for finite equality. Infinite statistics have no tolerance.
+        // Note: This is not configurable. In contrast to the probability comparisons
+        // used in the Fisher p-value computation and in Boschloo's test, the z statistic
+        // has low rounding error.
+        final double tolerance = zUlpTolerance * (Double.isFinite(testStatistic) ? Math.ulp(testStatistic) : 0);
         final DoublePredicate test;
         if (alternative == AlternativeHypothesis.GREATER_THAN) {
-            test = z -> z >= statistic;
+            final double t = testStatistic - tolerance;
+            test = z -> z >= t;
         } else if (alternative == AlternativeHypothesis.LESS_THAN) {
-            test = z -> z <= statistic;
+            final double t = testStatistic + tolerance;
+            test = z -> z <= t;
         } else {
             // two-sided
-            if (statistic == 0) {
+            if (testStatistic == 0) {
                 // Early exit: all tables are as extreme
                 return 0;
             }
-            final double za = Math.abs(statistic);
-            test = z -> Math.abs(z) >= za;
+            final double t = Math.abs(testStatistic) - tolerance;
+            test = z -> Math.abs(z) >= t;
         }
-        // Precompute factors
-        final double mn = (double) m + n;
-        final double norm = 1.0 / m + 1.0 / n;
+        // This duplicates statisticZ with pre-computed factors and using a=i; b=j.
+        final double mn = (double) m * n;
+        final int mpn = m + n;
+        // Pooled normalising factor
+        final double norm = mn * mpn;
+        // Unpooled normalising factors
+        final double m3 = (double) m * m * m;
+        final double n3 = (double) n * n * n;
         double z;
         // Process all possible tables
         for (int i = 0; i <= m; i++) {
-            final double p0 = (double) i / m;
-            final double vp0 = p0 * (1 - p0) / m;
+            final long p0n = (long) n * i;
+            // Unpooled variance
+            final double vi = ((long) m * i - (long) i * i) / m3;
             for (int j = 0; j <= n; j++) {
-                final double p1 = (double) j / n;
+                final long p1n = (long) m * j;
                 // Avoid NaN generation 0 / 0 when the variance is 0
-                if (p0 == p1) {
+                if (p0n == p1n) {
                     z = 0;
                 } else {
                     final double variance;
                     if (pooled) {
-                        // Integer sums will not overflow
-                        final double p = (i + j) / mn;
-                        variance = p * (1 - p) * norm;
+                        variance = (i + j) * (long) (mpn - i - j) / norm;
                     } else {
-                        variance = vp0 + p1 * (1 - p1) / n;
+                        variance = vi + ((long) n * j - (long) j * j) / n3;
                     }
-                    z = (p0 - p1) / Math.sqrt(variance);
+                    // Avoid division of (p0n - p1n) by (m*n)
+                    z = (p0n - p1n) / Math.sqrt(variance);
                 }
                 if (test.test(z)) {
                     tableList.add(i, j);
                 }
             }
         }
-        return statistic;
+        // Recompute the correct Z
+        return statisticZ(a, b, m, n, pooled, true);
     }
 
     /**
@@ -841,7 +1050,7 @@ public final class UnconditionedExactTest {
             return dist.cdf(a);
         }
         // two-sided: Find all i where Pr(X = i) <= Pr(X = a) and sum them.
-        return statisticBoschlooTwoSided(dist, a);
+        return statisticBoschlooTwoSided(dist, a, fisherTolerance);
     }
 
     /**
@@ -849,13 +1058,20 @@ public final class UnconditionedExactTest {
      *
      * @param distribution Hypergeometric distribution.
      * @param k Observed value.
+     * @param tolerance Relative tolerance for less-than-or-equal equality.
      * @return p-value
      */
-    private static double statisticBoschlooTwoSided(Hypergeom distribution, int k) {
+    private static double statisticBoschlooTwoSided(Hypergeom distribution, int k, double tolerance) {
         // two-sided: Find all i where Pr(X = i) <= Pr(X = k) and sum them.
         // Logic is the same as FisherExactTest but using the probability (PMF), which
         // is cached, rather than the logProbability.
-        final double pk = distribution.pmf(k);
+        // Search <= pK with a tolerance.
+        // This allows small errors in the probability computation to identify equal p-values.
+        // Note that the equivalent method in FisherExactTest uses log probabilites.
+        // This implementation uses the PMF as all values are cached for the hypergeometric
+        // distribution allowing faster CDF/SF/PMF evaluation.
+        double pk = distribution.pmf(k);
+        pk += tolerance * pk;
 
         final int m1 = distribution.getLowerMode();
         final int m2 = distribution.getUpperMode();
@@ -897,7 +1113,12 @@ public final class UnconditionedExactTest {
      * @return observed p-value
      */
     private double findExtremeTablesBoschloo(int a, int b, int m, int n, XYList tableList) {
+        // Note: The two-sided Fisher p-value uses a relative tolerance
+        // for comparing the probability of tables.
+        // A separate tolerance is used compare the Fisher probabilities.
+
         final double statistic = statisticBoschloo(a, b, m, n);
+        final double testStatistic = statistic + statistic * boschlooTolerance;
 
         // Function to compute the statistic
         final BoschlooStatistic func;
@@ -906,7 +1127,7 @@ public final class UnconditionedExactTest {
         } else if (alternative == AlternativeHypothesis.LESS_THAN) {
             func = Hypergeom::cdf;
         } else {
-            func = UnconditionedExactTest::statisticBoschlooTwoSided;
+            func = (dist, x) -> statisticBoschlooTwoSided(dist, x, fisherTolerance);
         }
 
         // All tables are: 0 <= i <= m  by  0 <= j <= n
@@ -921,7 +1142,7 @@ public final class UnconditionedExactTest {
             final int lo = dist.getSupportLowerBound();
             final int hi = dist.getSupportUpperBound();
             for (int i = lo; i <= hi; i++) {
-                if (func.value(dist, i) <= statistic) {
+                if (func.value(dist, i) <= testStatistic) {
                     // j = k - i
                     tableList.add(i, k - i);
                 }

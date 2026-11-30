@@ -19,6 +19,7 @@ package org.apache.commons.statistics.inference;
 import java.util.Arrays;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.apache.commons.numbers.combinatorics.BinomialCoefficient;
 import org.apache.commons.statistics.distribution.BinomialDistribution;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,10 @@ class BinomialTestTest {
         final BinomialTest test = BinomialTest.withDefaults();
         Assertions.assertThrows(NullPointerException.class, () ->
             test.with((AlternativeHypothesis) null));
+        for (final double bad : new double[] {-1, 1, 100, Double.NaN}) {
+            Assertions.assertThrows(IllegalArgumentException.class, () ->
+                test.withRelativeTolerance(bad));
+        }
     }
 
     @ParameterizedTest
@@ -98,7 +103,6 @@ class BinomialTestTest {
         // Set the maximum for the sum to below 1 to avoid this.
         final double maxP = Math.nextDown(1.0);
 
-        final BinomialTest twoSided = BinomialTest.withDefaults();
         final BinomialTest less = BinomialTest.withDefaults().with(AlternativeHypothesis.LESS_THAN);
         final BinomialTest greater = BinomialTest.withDefaults().with(AlternativeHypothesis.GREATER_THAN);
 
@@ -115,13 +119,28 @@ class BinomialTestTest {
             TestUtils.assertProbability(expected,
                 greater.test(n, k, p).getPValue(), eps,
                 () -> "greater than: k=" + k);
+        });
 
-            // Two-sided
-            // Find all i where Pr(X = i) <= Pr(X = k) and sum them.
-            expected = Math.min(maxP, Arrays.stream(pk).filter(x -> x <= pk[k]).sum());
-            TestUtils.assertProbability(expected,
-                    twoSided.test(n, k, p).getPValue(), eps,
-                () -> "two-sided: k=" + k);
+        // Two-sided
+        // Find all i where Pr(X = i) <= Pr(X = k) and sum them.
+        // This must use the same tolerance as the BinomialTest.
+        // This verifies that changing the tolerance works. There are some
+        // cases where a tolerance of 0 (version 1.3) computes a different
+        // result to version 1.4.
+        IntStream.rangeClosed(0, n).forEach(k -> {
+            for (int i = 0; i < 3; i++) {
+                // Change tolerance from 0 to 2 ULP
+                final double tolerance = i * 0x1p-52;
+                final double scale = 1 + tolerance;
+                final double expected = Math.min(maxP,
+                    Arrays.stream(pk).filter(x -> x <= pk[k] * scale).sum());
+                TestUtils.assertProbability(expected,
+                        BinomialTest.withDefaults()
+                        // Comment out this line and the test will fail some cases
+                        .withRelativeTolerance(tolerance)
+                        .test(n, k, p).getPValue(), eps,
+                    () -> "two-sided: k=" + k);
+            }
         });
     }
 
@@ -179,6 +198,8 @@ class BinomialTestTest {
 
             // Two-sided
             // Find all i where Pr(X = i) <= Pr(X = k) and sum them.
+            // Note: Two-sided tests pass with the default tolerance for probability comparisons
+            // even those the same tolerance is not applied in the following search.
             int i = -1;
             while (i < n && pk[i + 1] <= pk[k]) {
                 i++;
@@ -199,6 +220,8 @@ class BinomialTestTest {
         final int successes = 51;
         final int trials = 235;
         final double probability = 1.0 / 6.0;
+
+        // Note: Two-sided tests pass with the default tolerance for probability comparisons
 
         Assertions.assertEquals(0.04375, BinomialTest.withDefaults()
             .test(trials, successes, probability).getPValue(), 1e-4);
@@ -255,6 +278,7 @@ class BinomialTestTest {
     @ParameterizedTest
     @MethodSource
     void testBinomTest(int n, int k, double probability, double[] p) {
+        // Note: Two-sided tests pass with the default tolerance for probability comparisons
         int i = 0;
         for (final AlternativeHypothesis h : AlternativeHypothesis.values()) {
             final SignificanceResult r = BinomialTest.withDefaults().with(h).test(n, k, probability);
@@ -276,5 +300,46 @@ class BinomialTestTest {
         builder.add(Arguments.of(150, 17, 0.25,
                 new double[] {4.229481760264341e-05, 0.9999911956737946, 2.399451075709081e-05}));
         return builder.build();
+    }
+
+    /**
+     * Test the two-sided p-value. When alternative p(i) have the same probability within
+     * rounding error to the input p(k) they can be misclassified as less extreme, i.e. not
+     * counted as less-than-or-equal-to p(k). This can change the computed
+     * p-value for the test statistic by a large amount.
+     * See STATISTICS-104.
+     */
+    @ParameterizedTest
+    @MethodSource
+    void testTwoSidedPValue(int n, int k, double probability, double p) {
+        final BinomialTest test = BinomialTest.withDefaults().with(AlternativeHypothesis.TWO_SIDED);
+        final double p1 = test.test(n, k, probability).getPValue();
+        TestUtils.assertRelativelyEquals(p, p1, 1e-15, "p-value");
+        // Test without the relative tolerance for probability comparisons.
+        // The result is not close to correct.
+        final double p2 = test.withRelativeTolerance(0).test(n, k, probability).getPValue();
+        Assertions.assertNotEquals(p, p2, p * 0.1, "p-value (no tolerance)");
+    }
+
+    static Stream<Arguments> testTwoSidedPValue() {
+        // Cases for STATISTICS-104
+        // Note these case use a symmetric distribution (p=0.5).
+        // This could be fixed in the BinomialDistribution to use symmetry when p=0.5.
+        return Stream.of(
+            Arguments.of(3, 2, 0.5, 1.0),
+            Arguments.of(21, 10, 0.5, 1.0),
+            // These cases all below the mode of a symmetric distribution.
+            // The upper half probability does not equal the lower half at the target k.
+            // p(k; n, p) = Binom(n, k) * p^k (1-p)^k
+            Arguments.of(13, 3, 0.5,
+                2 * (BinomialCoefficient.value(13, 0) + BinomialCoefficient.value(13, 1) +
+                BinomialCoefficient.value(13, 2) + BinomialCoefficient.value(13, 3)) * Math.pow(0.5, 13)),
+            Arguments.of(19, 5, 0.5,
+                2 * (BinomialCoefficient.value(19, 0) + BinomialCoefficient.value(19, 1) +
+                BinomialCoefficient.value(19, 2) + BinomialCoefficient.value(19, 3) +
+                BinomialCoefficient.value(19, 4) + BinomialCoefficient.value(19, 5)) * Math.pow(0.5, 19)),
+            // PMF values at k=8,9 are approximately equal but k=8 is higher
+            Arguments.of(11, 9, 0.75, 1.0)
+        );
     }
 }

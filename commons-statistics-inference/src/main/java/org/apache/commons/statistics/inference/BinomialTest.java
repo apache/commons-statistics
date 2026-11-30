@@ -25,21 +25,44 @@ import org.apache.commons.statistics.distribution.BinomialDistribution;
  * <p>Performs an exact test for the statistical significance of deviations from a
  * theoretically expected distribution of observations into two categories.
  *
+ * <p><strong>Tolerances for equality comparisons</strong>
+ *
+ * <p>From version 1.4 this class has a configurable tolerance for equality comparisons.
+ * Computing the two-sided p-value requires comparisons of binomial distribution
+ * probabilities. These probabilities are subject to small rounding errors and are now
+ * considered equal with a small relative tolerance. By default the tolerance is non-zero.
+ * The tolerance has been set using examples where requiring exact comparisons
+ * creates an incorrect p-value for the significance result. In practice these
+ * situations occur when values that should be exactly equal cannot be computed to full
+ * {@code double} precision. The tolerances are equivalent to specifying the number of bits
+ * of precision in binomial distribution p-values.
+ *
+ * <p>Behaviour of earlier versions can be reinstated using 0 for the tolerance.
+ *
  * @see <a href="https://en.wikipedia.org/wiki/Binomial_test">Binomial test (Wikipedia)</a>
  * @since 1.1
  */
 public final class BinomialTest {
+    /** Default relative tolerance for comparing less-than-or-equal probabilities.
+     * This threshold allows errors identified in STATISTICS-104 to pass.
+     * It is set at just over 4 ULP (8.88e-16). */
+    private static final double DEFAULT_RELATIVE_TOLERANCE = 1e-15;
     /** Default instance. */
-    private static final BinomialTest DEFAULT = new BinomialTest(AlternativeHypothesis.TWO_SIDED);
+    private static final BinomialTest DEFAULT =
+        new BinomialTest(AlternativeHypothesis.TWO_SIDED, Math.log1p(DEFAULT_RELATIVE_TOLERANCE));
 
     /** Alternative hypothesis. */
     private final AlternativeHypothesis alternative;
+    /** Relative tolerance for {@code p(other) <= p(target)} as log1p(tolerance). */
+    private final double log1pTolerance;
 
     /** Create an instance.
      * @param alternative Alternative hypothesis.
+     * @param log1pTolerance Relative tolerance for less-than-or-equal equality as log(1 + eps).
      */
-    private BinomialTest(AlternativeHypothesis alternative) {
+    private BinomialTest(AlternativeHypothesis alternative, double log1pTolerance) {
         this.alternative = alternative;
+        this.log1pTolerance = log1pTolerance;
     }
 
     /**
@@ -47,6 +70,7 @@ public final class BinomialTest {
      *
      * <ul>
      * <li>{@link AlternativeHypothesis#TWO_SIDED}</li>
+     * <li>{@linkplain #withRelativeTolerance(double) Relative tolerance = 1e-15}</li>
      * </ul>
      *
      * @return default instance
@@ -62,7 +86,34 @@ public final class BinomialTest {
      * @return an instance
      */
     public BinomialTest with(AlternativeHypothesis v) {
-        return new BinomialTest(Objects.requireNonNull(v));
+        return new BinomialTest(Objects.requireNonNull(v), log1pTolerance);
+    }
+
+    /**
+     * Return an instance with the configured relative tolerance for comparing
+     * the probabilities. This setting affects the two-sided hypothesis test.
+     *
+     * <p>The comparison uses:
+     *
+     * <p>{@code
+     * Pr(X = i) <= Pr(X = k) * (1 + tolerance)
+     * }</p>
+     *
+     * <p>The use of a tolerance allows for small errors when computing the probabilities
+     * to compare.
+     *
+     * <p>Note: Setting the tolerance to zero will restore behaviour from version 1.3.
+     *
+     * @param v Value.
+     * @return an instance
+     * @throws IllegalArgumentException if {@code v} is not in the range
+     * {@code [0, 0.1]}
+     * @see #test(int, int, double)
+     * @since 1.4
+     */
+    public BinomialTest withRelativeTolerance(double v) {
+        Arguments.checkTolerance(v);
+        return new BinomialTest(alternative, Math.log1p(v));
     }
 
     /**
@@ -123,7 +174,8 @@ public final class BinomialTest {
         } else if (alternative == AlternativeHypothesis.LESS_THAN) {
             p = distribution.cumulativeProbability(numberOfSuccesses);
         } else {
-            p = twoSidedBinomialTest(numberOfTrials, numberOfSuccesses, probability, distribution);
+            p = twoSidedBinomialTest(numberOfTrials, numberOfSuccesses, probability, distribution,
+                log1pTolerance);
         }
         return new BaseSignificanceResult((double) numberOfSuccesses / numberOfTrials, p);
     }
@@ -137,10 +189,12 @@ public final class BinomialTest {
      * @param probability Assumed probability of a single trial under the null
      * hypothesis.
      * @param distribution Binomial distribution.
+     * @param log1pTolerance Relative tolerance for less-than-or-equal equality as log(1 + eps).
      * @return p-value
      */
     private static double twoSidedBinomialTest(int n, int k, double probability,
-                                               BinomialDistribution distribution) {
+                                               BinomialDistribution distribution,
+                                               double log1pTolerance) {
         // Find all i where Pr(X = i) <= Pr(X = k) and sum them.
         // Exploit the known unimodal distribution to increase the
         // search speed. Note the search depends only on magnitude differences.
@@ -151,8 +205,10 @@ public final class BinomialTest {
         // The lower or upper mode is important for the search below.
         final int m1 = (int) Math.ceil((n + 1.0) * probability) - 1;
         final int m2 = (int) Math.floor((n + 1.0) * probability);
+        // Search <= pK with a tolerance.
+        // This allows small errors in the probability computation to identify equal p-values.
+        final double pk = distribution.logProbability(k) + log1pTolerance;
         if (k < m1) {
-            final double pk = distribution.logProbability(k);
             // Lower half = cdf(k)
             // Find upper half. As k < lower mode i should never
             // reach the lower mode based on the probability alone.
@@ -161,7 +217,6 @@ public final class BinomialTest {
             return distribution.cumulativeProbability(k) +
                    distribution.survivalProbability(i - 1);
         } else if (k > m2) {
-            final double pk = distribution.logProbability(k);
             // Upper half = sf(k - 1)
             // Find lower half. As k > upper mode i should never
             // reach the upper mode based on the probability alone.
@@ -173,8 +228,8 @@ public final class BinomialTest {
         // k == mode
         // Edge case where the sum of probabilities will be either
         // 1 or 1 - Pr(X = mode) where mode != k
-        final double pk = distribution.probability(k);
-        final double pm = distribution.probability(k == m1 ? m2 : m1);
-        return pm > pk ? 1 - pm : 1;
+        final double pm = distribution.logProbability(k == m1 ? m2 : m1);
+        // p(m) = 1 - exp(pm)
+        return pm > pk ? -Math.expm1(pm) : 1;
     }
 }

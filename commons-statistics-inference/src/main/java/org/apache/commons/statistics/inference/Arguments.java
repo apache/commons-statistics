@@ -26,6 +26,9 @@ import java.util.Set;
 final class Arguments {
     /** Two. */
     private static final int TWO = 2;
+    /** Maximum relative tolerance. This tolerance is far too high for a relative epsilon.
+     * A user exceeding this value has misconfigured the test. */
+    private static final double MAX_TOLERANCE = 0.1;
 
     /** No instances. */
     private Arguments() {}
@@ -57,6 +60,21 @@ final class Arguments {
         }
         // Out-of-range or NaN
         throw new InferenceException(InferenceException.INVALID_PROBABILITY, p);
+    }
+
+    /**
+     * Check that the relative tolerance is in a usable range.
+     *
+     * @param tolerance Relative tolerance.
+     * @throws IllegalArgumentException if {@code tolerance} is not in the range
+     * {@code [0, 0.1]}
+     */
+    static void checkTolerance(double tolerance) {
+        if (tolerance >= 0 && tolerance <= MAX_TOLERANCE) {
+            return;
+        }
+        // Not in [0, 0.1], or NaN
+        throw new InferenceException(InferenceException.INVALID_TOLERANCE, tolerance);
     }
 
     /**

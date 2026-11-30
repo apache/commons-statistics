@@ -52,6 +52,21 @@ class ArgumentsTest {
     }
 
     @ParameterizedTest
+    @ValueSource(doubles = {-0.0, 0.0, Double.MIN_VALUE, 1e-16, 1e-7, 0.1})
+    void testCheckTolerance(double eps) {
+        Assertions.assertDoesNotThrow(() -> Arguments.checkTolerance(eps), () -> Double.toString(eps));
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = {-Double.MIN_VALUE, -0.1, 0.25, 1, 10,
+        Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NaN})
+    void testCheckToleranceThrows(double eps) {
+        final IllegalArgumentException ex = Assertions.assertThrows(IllegalArgumentException.class,
+            () -> Arguments.checkTolerance(eps), () -> Double.toString(eps));
+        Assertions.assertTrue(ex.getMessage().contains(Double.toString(eps)));
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {Integer.MIN_VALUE, -1})
     void testCheckNonNegativeIntThrows(double v) {
         final IllegalArgumentException ex = Assertions.assertThrows(IllegalArgumentException.class,

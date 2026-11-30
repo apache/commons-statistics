@@ -36,21 +36,51 @@ import org.apache.commons.statistics.distribution.HypergeometricDistribution;
  * 10<sup>9</sup> function evaluations. Take this cost into account when the table
  * counts are derived from untrusted input, and bound the table sum accordingly.
  *
+ * <p><strong>Tolerances for equality comparisons</strong>
+ *
+ * <p>From version 1.4 this class has a configurable tolerance for equality comparisons.
+ * Computing the two-sided p-value requires comparisons of hypergeometric distribution
+ * probabilities. These probabilities are subject to small rounding errors and are now
+ * considered equal with a small relative tolerance. By default the tolerance is non-zero.
+ * The tolerance has been set using examples where requiring exact comparisons
+ * creates an incorrect p-value for the significance result. In practice these
+ * situations occur when values that should be exactly equal cannot be computed to full
+ * {@code double} precision. The tolerances are equivalent to specifying the number of bits
+ * of precision in hypergeometric distribution p-values.
+ *
+ * <p>Behaviour of earlier versions can be reinstated using 0 for the tolerance.
+ *
  * @see <a href="https://en.wikipedia.org/wiki/Fisher%27s_exact_test">Fisher&#39;s exact test (Wikipedia)</a>
  * @since 1.1
  */
 public final class FisherExactTest {
-    /** Default instance. */
-    private static final FisherExactTest DEFAULT = new FisherExactTest(AlternativeHypothesis.TWO_SIDED);
+    /**
+     * Default relative tolerance for comparing less-than-or-equal probabilities.
+     * This threshold allows errors identified in STATISTICS-104 to pass.
+     * This constant is reused in the UnconditionedExactTest where the Boschloo method
+     * uses Fisher's p-value computation on the PMF. This class uses the log PMF so
+     * rounding errors may still create differences.
+     */
+    static final double DEFAULT_RELATIVE_TOLERANCE = 1e-14;
+
+    /** Default instance.
+     * <p>The default relative tolerance allows errors identified in STATISTICS-104
+     * to pass. */
+    private static final FisherExactTest DEFAULT =
+        new FisherExactTest(AlternativeHypothesis.TWO_SIDED, Math.log1p(DEFAULT_RELATIVE_TOLERANCE));
 
     /** Alternative hypothesis. */
     private final AlternativeHypothesis alternative;
+    /** Relative tolerance for {@code p(other) <= p(target)} as log1p(tolerance). */
+    private final double log1pTolerance;
 
     /** Create an instance.
      * @param alternative Alternative hypothesis.
+     * @param log1pTolerance Relative tolerance for less-than-or-equal equality as log(1 + eps).
      */
-    private FisherExactTest(AlternativeHypothesis alternative) {
+    private FisherExactTest(AlternativeHypothesis alternative, double log1pTolerance) {
         this.alternative = alternative;
+        this.log1pTolerance = log1pTolerance;
     }
 
     /**
@@ -58,6 +88,7 @@ public final class FisherExactTest {
      *
      * <ul>
      * <li>{@link AlternativeHypothesis#TWO_SIDED}</li>
+     * <li>{@linkplain #withRelativeTolerance(double) Relative tolerance = 1e-14}</li>
      * </ul>
      *
      * @return default instance
@@ -73,7 +104,37 @@ public final class FisherExactTest {
      * @return an instance
      */
     public FisherExactTest with(AlternativeHypothesis v) {
-        return new FisherExactTest(Objects.requireNonNull(v));
+        return new FisherExactTest(Objects.requireNonNull(v), log1pTolerance);
+    }
+
+    /**
+     * Return an instance with the configured relative tolerance for comparing
+     * the probability of the input table with alternative tables. This setting
+     * affects the two-sided hypothesis test.
+     *
+     * <p>The comparison uses:
+     *
+     * <p>{@code
+     * p(other) <= p(input) * (1 + tolerance)
+     * }</p>
+     *
+     * <p>The use of a tolerance allows for small errors when computing the probabilities
+     * to compare.
+     *
+     * <p>Note: Setting the tolerance to zero will restore behaviour from version 1.3.
+     * This can misclassify alternative tables as less extreme due to rounding errors,
+     * and the error in the p-value for the test statistic can be large.
+     *
+     * @param v Value.
+     * @return an instance
+     * @throws IllegalArgumentException if {@code v} is not in the range
+     * {@code [0, 0.1]}
+     * @see #test(int[][])
+     * @since 1.4
+     */
+    public FisherExactTest withRelativeTolerance(double v) {
+        Arguments.checkTolerance(v);
+        return new FisherExactTest(alternative, Math.log1p(v));
     }
 
     /**
@@ -167,7 +228,7 @@ public final class FisherExactTest {
         } else if (alternative == AlternativeHypothesis.LESS_THAN) {
             p = distribution.cumulativeProbability(a);
         } else {
-            p = twoSidedTest(a, distribution);
+            p = twoSidedTest(a, distribution, log1pTolerance);
         }
         return new BaseSignificanceResult(statistic, p);
     }
@@ -178,9 +239,10 @@ public final class FisherExactTest {
      *
      * @param k Observed value.
      * @param distribution Hypergeometric distribution.
+     * @param log1pTolerance Relative tolerance for less-than-or-equal equality as log(1 + eps).
      * @return p-value
      */
-    private static double twoSidedTest(int k, HypergeometricDistribution distribution) {
+    private static double twoSidedTest(int k, HypergeometricDistribution distribution, double log1pTolerance) {
         // Find all i where Pr(X = i) <= Pr(X = k) and sum them.
         // Exploit the known unimodal distribution to increase the
         // search speed. Note the search depends only on magnitude differences.
@@ -195,8 +257,10 @@ public final class FisherExactTest {
         final double v = ((double) n + 1) * ((double) kk + 1) / (nn + 2.0);
         final int m1 = (int) Math.ceil(v) - 1;
         final int m2 = (int) Math.floor(v);
+        // Search <= pK with a tolerance.
+        // This allows small errors in the probability computation to identify equal p-values.
+        final double pk = distribution.logProbability(k) + log1pTolerance;
         if (k < m1) {
-            final double pk = distribution.logProbability(k);
             // Lower half = cdf(k)
             // Find upper half. As k < lower mode i should never
             // reach the lower mode based on the probability alone.
@@ -206,7 +270,6 @@ public final class FisherExactTest {
             return distribution.cumulativeProbability(k) +
                    distribution.survivalProbability(i - 1);
         } else if (k > m2) {
-            final double pk = distribution.logProbability(k);
             // Upper half = sf(k - 1)
             // Find lower half. As k > upper mode i should never
             // reach the upper mode based on the probability alone.
@@ -219,8 +282,8 @@ public final class FisherExactTest {
         // k == mode
         // Edge case where the sum of probabilities will be either
         // 1 or 1 - Pr(X = mode) where mode != k
-        final double pk = distribution.probability(k);
-        final double pm = distribution.probability(k == m1 ? m2 : m1);
-        return pm > pk ? 1 - pm : 1;
+        final double pm = distribution.logProbability(k == m1 ? m2 : m1);
+        // p(m) = 1 - exp(pm)
+        return pm > pk ? -Math.expm1(pm) : 1;
     }
 }

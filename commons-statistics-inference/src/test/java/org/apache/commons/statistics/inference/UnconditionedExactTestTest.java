@@ -16,16 +16,20 @@
  */
 package org.apache.commons.statistics.inference;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.SplittableRandom;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.apache.commons.numbers.fraction.BigFraction;
 import org.apache.commons.statistics.inference.UnconditionedExactTest.Candidates;
 import org.apache.commons.statistics.inference.UnconditionedExactTest.Method;
 import org.apache.commons.statistics.inference.UnconditionedExactTest.Result;
+import org.apache.commons.statistics.inference.UnconditionedExactTest.XYList;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -140,6 +144,16 @@ class UnconditionedExactTestTest {
             test.with((AlternativeHypothesis) null));
         Assertions.assertThrows(NullPointerException.class, () ->
             test.with((Method) null));
+        for (final double bad : new double[] {-1, 1, 100, Double.NaN}) {
+            Assertions.assertThrows(IllegalArgumentException.class, () ->
+                test.withBoschlooRelativeTolerance(bad));
+            Assertions.assertThrows(IllegalArgumentException.class, () ->
+                test.withFisherRelativeTolerance(bad));
+        }
+        for (final int badUlp : new int[] {-1, Integer.MIN_VALUE}) {
+            Assertions.assertThrows(IllegalArgumentException.class, () ->
+                test.withZUlpTolerance(badUlp));
+        }
     }
 
     @ParameterizedTest
@@ -252,14 +266,24 @@ class UnconditionedExactTestTest {
      * <p>If the nuisance parameter approaches either 0 or 1 then this edge case table is likely
      * to generate a p-value close to 1. For significance testing the result of 1.0 or almost
      * 1.0 does not matter and a lower relative epsilon is used to allow the test to pass.
+     *
+     * <p>This tests accepts tolerances to configure the equality comparisons in order:
+     * [Boschloo, Fisher, Z]. If null then tolerances use the defaults.
+     * See the MethodSource method for details where the default are not used.
      */
     @ParameterizedTest
     @MethodSource(value = {"testZPooled", "testZUnpooled", "testBoschloo"})
     void testUnconditionedExactTest(int a, int b, int c, int d, Method method,
-            int points, boolean optimize, double[] stat, double[] p, double statisticEps, double pEps) {
+            int points, boolean optimize, double[] stat, double[] p, double statisticEps, double pEps,
+            double[] tolerances) {
         final int[][] table = {{a, b}, {c, d}};
         UnconditionedExactTest test = UnconditionedExactTest.withDefaults()
             .with(method).withInitialPoints(points).withOptimize(optimize);
+        if (tolerances != null) {
+            test = test.withBoschlooRelativeTolerance(tolerances[0])
+                .withFisherRelativeTolerance(tolerances[1])
+                .withZUlpTolerance((int) tolerances[2]);
+        }
         double statistic = 0;
         if (stat.length == 1) {
             statistic = test.statistic(table);
@@ -297,40 +321,57 @@ class UnconditionedExactTestTest {
         // require('Exact')
         // exact.test(matrix(c(7, 12, 8, 3), 2, 2), method='z-pooled', alternative='g', npNumbers=33)[c(1,3)]
 
-        // The implementation more closely matches SciPy than R for the z value; the p-value
-        // is dependent on the z computation and also the sum to find the nuisance parameter.
-        // This particularly effects the test without optimization using R as the reference.
+        // The p-value is dependent on the z computation and also the sum to find the
+        // nuisance parameter. This particularly effects the test without optimization using
+        // R as the reference.
+        // Following STATISTICS-104 the Z computation was updated to remove sources of
+        // rounding error. The value closely matches an exact BigFraction computation
+        // and identification of more extreme tables uses a ULP tolerance for equality.
+        // These changes allow the count of more extreme tables to be higher, and the
+        // p-values rise. These are higher compared to the SciPy/R references.
 
         final Stream.Builder<Arguments> builder = Stream.builder();
-        // SciPy
+        // STATISTICS-104: SciPy does not compute Z to sufficient precision for equality testing.
+        // This is the case from the barnard_exact documentation.
         builder.add(Arguments.of(7, 12, 8, 3,
             Method.Z_POOLED, 33, true,
             new double[] {-1.8943380760602064},
-            new double[] {0.06815343273153582, 1, 0.034076716365767874}, 1e-15, 7e-15));
+            new double[] {0.06815343273153582, 1, 0.034076716365767874}, 1e-15, 1e-2, null));
+        builder.add(Arguments.of(7, 12, 8, 3,
+            Method.Z_POOLED, 33, true,
+            new double[] {-1.8943380760602064},
+            // Updated with STATISTICS-104 result
+            new double[] {0.0682183, 1, 0.0682183 / 2}, 1e-15, 1e-5, null));
         // R without optimization
         // exact.test(matrix(c(7, 12, 8, 3), 2, 2), method='z-pooled', alternative='t', npNumbers=15, ref.pvalue=FALSE)[c(1,3)]
         builder.add(Arguments.of(7, 12, 8, 3,
             Method.Z_POOLED, 15, false,
             new double[] {-1.8943380760599999},
-            new double[] {0.067726937136699999, 1, 0.033863468568400001}, 2e-13, 3e-3));
+            new double[] {0.067726937136699999, 1, 0.033863468568400001}, 2e-13, 3e-3, null));
 
         builder.add(Arguments.of(8, 2, 1, 5,
             Method.Z_POOLED, 33, true,
             new double[] {2.4722801848029503},
-            new double[] {0.021270751953124997, 0.012192436131969697, 1}, 1e-15, 4e-15));
+            new double[] {0.021270751953124997, 0.012192436131969697, 1}, 1e-15, 4e-15, null));
 
         // SciPy example for Boschloo's test
         builder.add(Arguments.of(74, 31, 43, 32,
             Method.Z_POOLED, 33, true,
             new double[] {1.8225863590257527},
-            // R:         0.070148380863900003, 0.046915929572300001, 1
-            new double[] {0.070148380862763000, 0.04691595404276874, 1}, 1e-15, 2e-13));
+            // Java:      0.07014838093473463 , 0.04691595404277304
+            new double[] {0.070148380862763000, 0.04691595404276874, 1}, 1e-15, 1e-8, new double[3]));
+        // R
+        builder.add(Arguments.of(74, 31, 43, 32,
+            Method.Z_POOLED, 33, true,
+            new double[] {1.8225863590257527},
+            // Java:      0.07014838093473463 , 0.04691595404277304
+            new double[] {0.070148380863900003, 0.04691595404276874, 1}, 1e-15, 1e-8, new double[3]));
 
         // Larger tables.
         builder.add(Arguments.of(123, 92, 424, 113,
             Method.Z_POOLED, 33, true,
             new double[] {-6.051476769955081},
-            new double[] {9.978753707498542e-09, 1, 9.978753707498542e-09}, 1e-15, 1e-12));
+            new double[] {9.978753707498542e-09, 1, 9.978753707498542e-09}, 1e-15, 1e-12, null));
 
         // These cases have a p-value function with multiple maxima with similar values.
         // Enumerating the range may identify the wrong candidate to optimize when
@@ -345,12 +386,12 @@ class UnconditionedExactTestTest {
             new double[] {-0.08382278919954203},
             // R:         1                 , 1, 0.47180327976999997 (33 points)
             //                                   0.47653831055000001 (100 points)
-            new double[] {0.9480782554147217, 1, 0.4765383214549828}, 1e-15, 1e-12));
+            new double[] {0.9480782554147217, 1, 0.4765383214549828}, 1e-14, 1e-12, null));
         builder.add(Arguments.of(67, 42, 23, 88,
             Method.Z_POOLED, 33, true,
             new double[] {6.145972185362486},
             // R:         4.8482474012700005e-10, 4.09507656074e-10 (33 points)
-            new double[] {4.8482474013205090e-10, 4.095910401645987e-10, 1}, 1e-15, 1e-13));
+            new double[] {4.8482474013205090e-10, 4.095910401645987e-10, 1}, 1e-15, 1e-13, null));
 
         // Edge case: p0 == p1
         // SciPy allows the nuisance parameter to be zero so computes p = 1.0
@@ -360,17 +401,17 @@ class UnconditionedExactTestTest {
         builder.add(Arguments.of(7, 12, 7, 12,
             Method.Z_POOLED, 33, true,
             new double[] {0},
-            new double[] {1, Math.nextDown(1.0), Math.nextDown(1.0)}, 1e-15, 3e-7));
+            new double[] {1, Math.nextDown(1.0), Math.nextDown(1.0)}, 1e-15, 3e-7, null));
 
         // Edge case minimum tables.
         builder.add(Arguments.of(1, 0, 0, 1,
             Method.Z_POOLED, 33, true,
             new double[] {1.414213562373095},
-            new double[] {0.5, 0.25, 1}, 1e-15, 1e-15));
+            new double[] {0.5, 0.25, 1}, 1e-15, 1e-15, null));
         builder.add(Arguments.of(0, 1, 1, 0,
             Method.Z_POOLED, 33, true,
             new double[] {-1.414213562373095},
-            new double[] {0.5, 1, 0.25}, 1e-15, 1e-15));
+            new double[] {0.5, 1, 0.25}, 1e-15, 1e-15, null));
         return builder.build();
     }
 
@@ -388,52 +429,56 @@ class UnconditionedExactTestTest {
         // require('Exact')
         // exact.test(matrix(c(7, 12, 8, 3), 2, 2), method='z-unpooled', alternative='g', npNumbers=33)[c(1,3)]
 
-        // The implementation more closely matches SciPy than R for the z value; the p-value
-        // is dependent on the z computation and also the sum to find the nuisance parameter.
-        // This particularly effects the test without optimization using R as the reference.
+        // See notes in testZPooled regarding accuracy of Z computations.
 
         final Stream.Builder<Arguments> builder = Stream.builder();
-        // SciPy
+        // STATISTICS-104: SciPy does not compute Z to sufficient precision for equality testing.
+        // This is the case from the barnard_exact documentation.
         builder.add(Arguments.of(7, 12, 8, 3,
             Method.Z_UNPOOLED, 33, true,
             new double[] {-2.018932132718121},
-            new double[] {0.06815343273153582, 1, 0.034076716365767874}, 1e-15, 7e-15));
+            new double[] {0.06815343273153582, 1, 0.034076716365767874}, 1e-15, 1e-2, null));
+        builder.add(Arguments.of(7, 12, 8, 3,
+            Method.Z_UNPOOLED, 33, true,
+            new double[] {-2.018932132718121},
+            // Updated with STATISTICS-104 result
+            new double[] {0.0682183, 1, 0.0682183 / 2}, 1e-15, 1e-5, null));
         // R without optimization
         // exact.test(matrix(c(7, 12, 8, 3), 2, 2), method='z-unpooled', alternative='t', npNumbers=15, ref.pvalue=FALSE)[c(1,3)]
         builder.add(Arguments.of(7, 12, 8, 3,
             Method.Z_UNPOOLED, 15, false,
             new double[] {-2.0189321327199998},
-            new double[] {0.067726937136699999, 1, 0.033863468568400001}, 1e-12, 3e-3));
+            new double[] {0.067726937136699999, 1, 0.033863468568400001}, 1e-12, 3e-3, null));
 
         builder.add(Arguments.of(8, 2, 1, 5,
             Method.Z_UNPOOLED, 33, true,
             new double[] {3.011042066675127},
-            new double[] {0.02511596679687499, 0.012721998585868003, 1}, 1e-15, 3e-15));
+            new double[] {0.02511596679687499, 0.012721998585868003, 1}, 1e-15, 3e-15, null));
 
         // SciPy example for Boschloo's test
         builder.add(Arguments.of(74, 31, 43, 32,
             Method.Z_UNPOOLED, 33, true,
             new double[] {1.8197405688188515},
             // R:         0.087944196092599999, 0.076136257998199994, 1
-            new double[] {0.087944212768358360, 0.07613626462554106, 1}, 1e-15, 2e-13));
+            new double[] {0.087944212768358360, 0.07613626462554106, 1}, 1e-15, 2e-13, null));
 
         // Larger tables.
         builder.add(Arguments.of(123, 92, 424, 113,
             Method.Z_UNPOOLED, 33, true,
             new double[] {-5.733263012126067},
-            new double[] {7.1612401340371655e-06, 1, 7.1612401184869755e-06}, 1e-15, 1e-12));
+            new double[] {7.1612401340371655e-06, 1, 7.1612401184869755e-06}, 1e-15, 1e-12, null));
 
         builder.add(Arguments.of(123, 92, 424, 313,
             Method.Z_UNPOOLED, 33, true,
             new double[] {-0.0837781159838051},
             // R:         1                 , 1, 0.47180327976999997 (33 points)
             //                                   0.47653831055000001 (100 points)
-            new double[] {0.9480782554147217, 1, 0.4765383214549828}, 1e-15, 1e-12));
+            new double[] {0.9480782554147217, 1, 0.4765383214549828}, 1e-14, 1e-12, null));
         builder.add(Arguments.of(67, 42, 23, 88,
             Method.Z_UNPOOLED, 33, true,
             new double[] {6.838950390748158},
             // R:         8.7815106038399997e-10, 8.6790731909900004e-10 (33 points)
-            new double[] {8.7815108621324530e-10, 8.679073193094083e-10, 1}, 1e-15, 1e-13));
+            new double[] {8.7815108621324530e-10, 8.679073193094083e-10, 1}, 1e-15, 1e-13, null));
 
         // Edge case: p0 == p1
         // SciPy allows the nuisance parameter to be zero so computes p = 1.0
@@ -442,17 +487,17 @@ class UnconditionedExactTestTest {
         builder.add(Arguments.of(7, 12, 7, 12,
             Method.Z_UNPOOLED, 33, true,
             new double[] {0},
-            new double[] {1, Math.nextDown(1.0), Math.nextDown(1.0)}, 1e-15, 3e-7));
+            new double[] {1, Math.nextDown(1.0), Math.nextDown(1.0)}, 1e-15, 3e-7, null));
 
         // Edge case minimum tables.
         builder.add(Arguments.of(1, 0, 0, 1,
             Method.Z_UNPOOLED, 33, true,
             new double[] {Double.POSITIVE_INFINITY},
-            new double[] {0.5, 0.25, 1}, 1e-15, 1e-15));
+            new double[] {0.5, 0.25, 1}, 1e-15, 1e-15, null));
         builder.add(Arguments.of(0, 1, 1, 0,
             Method.Z_UNPOOLED, 33, true,
             new double[] {Double.NEGATIVE_INFINITY},
-            new double[] {0.5, 1, 0.25}, 1e-15, 1e-15));
+            new double[] {0.5, 1, 0.25}, 1e-15, 1e-15, null));
         return builder.build();
     }
 
@@ -497,26 +542,26 @@ class UnconditionedExactTestTest {
         builder.add(Arguments.of(7, 12, 8, 3,
             Method.BOSCHLOO, 33, true,
             new double[] {0.12813593203400001, 0.9895302348825588, 0.06406796601699151},
-            new double[] {0.06821830932319489, 0.9771215347573191, 0.034109154661597446}, 2e-13, 7e-15));
+            new double[] {0.06821830932319489, 0.9771215347573191, 0.034109154661597446}, 2e-13, 7e-15, null));
         // R without optimization
         // exact.test(matrix(c(7, 12, 8, 3), 2, 2), method='boschloo', alternative='t', npNumbers=15, ref.pvalue=FALSE)[c(1,3)]
         builder.add(Arguments.of(7, 12, 8, 3,
             Method.BOSCHLOO, 15, false,
             new double[] {0.12813593203400001, 0.98953023488299996, 0.064067966017000003},
-            new double[] {0.067726937136699999, 0.97712153475700003, 0.033863468568400001}, 5e-13, 2e-12));
+            new double[] {0.067726937136699999, 0.97712153475700003, 0.033863468568400001}, 5e-13, 2e-12, null));
 
         // BoschlooExactResult(statistic=0.024475524475524483, pvalue=0.024384872263939393)
         builder.add(Arguments.of(8, 2, 1, 5,
             Method.BOSCHLOO, 33, true,
             new double[] {0.034965034965000003, 0.024475524475524483, 0.9991258741258742},
-            new double[] {0.019304891712500001, 0.012192436131969697, 0.9870565910170339}, 1e-12, 4e-10));
+            new double[] {0.019304891712500001, 0.012192436131969697, 0.9870565910170339}, 1e-12, 4e-10, null));
 
         // SciPy example for Boschloo's test
         // BoschlooExactResult(statistic=0.048312210086912236, pvalue=0.0711281286030935)
         builder.add(Arguments.of(74, 31, 43, 32,
             Method.BOSCHLOO, 33, true,
             new double[] {0.081794674954999994, 0.048312210086912236, 0.9759961281714722},
-            new double[] {0.072078751323299994, 0.03556406430154675, 0.9665032229005569}, 2e-14, 3e-10));
+            new double[] {0.072078751323299994, 0.03556406430154675, 0.9665032229005569}, 2e-14, 3e-10, null));
 
         // Larger tables.
         // SciPy is slow here. It is fast for barnard_exact which shares the p-value optimization
@@ -527,7 +572,7 @@ class UnconditionedExactTestTest {
         builder.add(Arguments.of(123, 92, 424, 113,
             Method.BOSCHLOO, 33, true,
             new double[] {4.4347446136499998e-09, 0.9999999990211362, 2.826445350300923e-09},
-            new double[] {3.6182638424499998e-09, 0.9999999983112282, 1.8093440628747895e-09}, 6e-13, 7e-8));
+            new double[] {3.6182638424499998e-09, 0.9999999983112282, 1.8093440628747895e-09}, 6e-13, 7e-8, null));
         // BoschlooExactResult(statistic=0.4969777824620944, pvalue=0.9428559669698119)
         // Here the p-value function for greater/less is flat with many local minima.
         // SciPy does better for the 'less' function.
@@ -546,28 +591,28 @@ class UnconditionedExactTestTest {
             //                                 0.53935860234499999,0.47142798338899999 (100 point - worse than with 60 points)
             // SciPy:                          0.5392806447420694, 0.47142798348490594 (32 points)
             //                                 0.539358603564275,  0.4714279834851383  (128 points)
-            new double[] {0.93370280995499999, 0.53935860353700005, 0.47142798348490594}, 2e-13, 5e-9));
+            new double[] {0.93370280995499999, 0.53935860353700005, 0.47142798348490594}, 2e-13, 5e-9, null));
         // BoschlooExactResult(statistic=5.169903676658518e-10, pvalue=5.215196886364725e-10)
         builder.add(Arguments.of(67, 42, 23, 88,
             Method.BOSCHLOO, 33, true,
             new double[] {8.7327872452500003e-10, 5.169903676658518e-10, 0.9999999999188225},
-            new double[] {5.6543598496900003e-10, 2.6075984431823626e-10, 0.999999999768292}, 3e-13, 1e-9));
+            new double[] {5.6543598496900003e-10, 2.6075984431823626e-10, 0.999999999768292}, 3e-13, 1e-9, null));
 
         // Edge case: p0 == p1
         builder.add(Arguments.of(7, 12, 7, 12,
             Method.BOSCHLOO, 33, true,
             new double[] {1, 0.6312858130655684, 0.6312858130655685},
-            new double[] {1, 0.5160595470655773, 0.5160595470655791}, 1e-15, 1e-14));
+            new double[] {1, 0.5160595470655773, 0.5160595470655791}, 1e-15, 1e-14, null));
 
         // Edge case minimum tables.
         builder.add(Arguments.of(1, 0, 0, 1,
             Method.BOSCHLOO, 33, true,
             new double[] {1, 0.5, 1},
-            new double[] {1, 0.25, 1}, 1e-15, 1e-15));
+            new double[] {1, 0.25, 1}, 1e-15, 1e-15, null));
         builder.add(Arguments.of(0, 1, 1, 0,
             Method.BOSCHLOO, 33, true,
             new double[] {1, 1, 0.5},
-            new double[] {1, 1, 0.25}, 1e-15, 1e-15));
+            new double[] {1, 1, 0.25}, 1e-15, 1e-15, null));
         return builder.build();
     }
 
@@ -620,5 +665,182 @@ class UnconditionedExactTestTest {
             new double[] {1e-12, 5e-8, 2e-4}));
 
         return builder.build();
+    }
+
+    /**
+     * Test the Z pooled or unpooled statistic.
+     *
+     * <p>This test compares the Z value with one computed using an exact Z-squared
+     * BigFraction. This can be converted to double (0.5 ULP rounding error) and the square root
+     * is the closest representable Z.
+     *
+     * <p>If the number of tables is small, the logic to identify more extreme tables is
+     * tested. It is assumed that if the tables are correctly identified, the remaining
+     * p-value computation with the optimised search for the nuisance parameter will
+     * be correct as it only requires the tables and not the Z statistic.
+     *
+     * <p>Note: STATISTICS-104 describes cases where the more extreme tables are incorrect
+     * due to rounding error in Z. For example 1 - 1/3 is not equal magnitude to 0 - 2/3. This
+     * creates Z values that should have equal magnitude fail the {@code <=} comparison.
+     * The cases here passed if the original implementation for Z using double probabilities
+     * p0 = a/m and p1 = b/n used a 3 ULP tolerance for equality on Z. The new version
+     * uses rational numbers to represent the probabilities and omits a final common denominator
+     * which is constant. This reduces rounding errors. These cases pass with 0 ULP
+     * tolerance. However this increased accuracy means that the implementation differs
+     * from reference implementations in R or scipy.stats. This fixture validates the
+     * inference test is functioning as expected when identifying extreme tables.
+     */
+    @ParameterizedTest
+    @MethodSource(value = {"testZ"})
+    void testZ(int a, int b, int c, int d, Method method) {
+        final int[][] table = {{a, b}, {c, d}};
+        UnconditionedExactTest test = UnconditionedExactTest.withDefaults().with(method);
+        final double statistic = test.statistic(table);
+        final int m = a + c;
+        final int n = b + d;
+        final boolean pooled = method == Method.Z_POOLED;
+        final double z = z(a, b, m, n, pooled);
+        // Equal to 1 ULP
+        TestUtils.assertRelativelyEquals(z, statistic, 0x1p-52, "statistic");
+
+        // If the number of tables is small compute all the z-squared values.
+        // Then test the division of z into more extreme tables using the
+        // alternate hypothesis.
+        final long total = (m + 1L) * (n + 1L);
+        if (total > 1000000) {
+            // This is here to prevent very large cases.
+            // The case with ~200000 tables runs in less than 0.5 seconds.
+            Assertions.fail("Number of tables is too high: " + total);
+        }
+        final int n1 = n + 1;
+        final BigFraction[] zz = new BigFraction[(int) total];
+        for (int i = 0; i <= m; i++) {
+            for (int j = 0; j <= n; j++) {
+                zz[i * n1 + j] = zSquared(i, j, m, n, pooled);
+            }
+        }
+        for (final AlternativeHypothesis h : AlternativeHypothesis.values()) {
+            final XYList actual = new XYList(m, n);
+            test.with(h).findExtremeTablesZ(a, b, m, n, pooled, actual);
+
+            final XYList expected = new XYList(m, n);
+            final BigFraction t = zz[a * n1 + b];
+            // The z-squared value is exact so the comparison <= or >= is exact
+            final Predicate<BigFraction> check;
+            if (h == AlternativeHypothesis.GREATER_THAN) {
+                check = z2 -> z2.compareTo(t) >= 0;
+            } else if (h == AlternativeHypothesis.LESS_THAN) {
+                check = z2 -> z2.compareTo(t) <= 0;
+            } else {
+                // two-sided
+                if (t.signum() == 0) {
+                    // Early exit: all tables are as extreme
+                    continue;
+                }
+                final BigFraction tt = t.abs();
+                check = z2 -> z2.abs().compareTo(tt) >= 0;
+            }
+            for (int i = 0; i <= m; i++) {
+                for (int j = 0; j <= n; j++) {
+                    if (check.test(zz[i * n1 + j])) {
+                        expected.add(i, j);
+                    }
+                }
+            }
+            Assertions.assertEquals(expected.size(), actual.size(),
+                () -> "Size mismatch: " + h);
+            for (int i = 0; i < expected.size(); i++) {
+                final int ii = i;
+                Assertions.assertEquals(expected.get(i), actual.get(i),
+                    () -> "index mismatch @ " + ii);
+            }
+        }
+    }
+
+    static Stream<Arguments> testZ() {
+        // Note that computation of the Z statistics has rounding error.
+        // This tests the computation against a high-precision reference.
+
+        final Stream.Builder<Arguments> builder = Stream.builder();
+        final Method[] methods = {Method.Z_POOLED, Method.Z_UNPOOLED};
+        for (final Method m : methods) {
+            builder.add(Arguments.of(7, 12, 8, 3, m));
+            builder.add(Arguments.of(8, 2, 1, 5, m));
+            builder.add(Arguments.of(74, 31, 43, 32, m));
+            builder.add(Arguments.of(67, 42, 23, 88, m));
+            builder.add(Arguments.of(7, 12, 7, 12, m));
+            builder.add(Arguments.of(123, 92, 424, 113, m));
+            builder.add(Arguments.of(123, 92, 424, 313, m));
+            // Some Z are infinite
+            builder.add(Arguments.of(1, 0, 0, 1, m));
+            builder.add(Arguments.of(0, 1, 1, 0, m));
+            // STATISTICS-104
+            builder.add(Arguments.of(1, 1, 0, 2, m));
+        }
+        return builder.build();
+    }
+
+    /**
+     * Compute the exact value of Z squared. This is signed to allow the closest
+     * equivalent double to be obtained. Does not fully support infinite Z. In this case
+     * the result is a signed value of 2^1024. Conversion to double will be the correct
+     * signed infinity.
+     *
+     * @param a Observed value for a.
+     * @param b Observed value for b.
+     * @param m Column sum m.
+     * @param n Column sum n.
+     * @param pooled true to use a pooled variance.
+     * @return signed Z^2
+     */
+    static BigFraction zSquared(int a, int b, int m, int n, boolean pooled) {
+        final BigFraction p0 = BigFraction.of(a, m);
+        final BigFraction p1 = BigFraction.of(b, n);
+        BigFraction delta = p0.subtract(p1);
+        final int sign = delta.signum();
+        if (sign == 0) {
+            return BigFraction.ZERO;
+        }
+        // Compute the variance
+        final BigFraction v;
+        if (pooled) {
+            // p = (a+b) / (m+n)
+            // v = p * (1-p) * (1/m + 1/n)
+            final BigFraction p = BigFraction.of((long) a + b, (long) m + n);
+            final BigFraction f = BigFraction.of(1, m).add(BigFraction.of(1, n));
+            v = p.multiply(BigFraction.ONE.subtract(p)).multiply(f);
+        } else {
+            // v = p0 * (1 - p0) / m + p1 * (1 - p1) / n
+            final BigFraction v1 = p0.multiply(BigFraction.ONE.subtract(p0)).divide(m);
+            final BigFraction v2 = p1.multiply(BigFraction.ONE.subtract(p1)).divide(n);
+            v = v1.add(v2);
+        }
+        if (v.signum() == 0) {
+            // delta / 0 = infinity
+            final BigInteger large = BigInteger.ONE.shiftLeft(1024);
+            return BigFraction.of(sign < 0 ? large.negate() : large);
+        }
+        // z = (p0 - p1) / sqrt(v)
+        // Return signed zSquared
+        delta = delta.multiply(delta);
+        if (sign < 0) {
+            delta = delta.negate();
+        }
+        return delta.divide(v);
+    }
+
+    /**
+     * Compute the closest representable double value of Z.
+     *
+     * @param a Observed value for a.
+     * @param b Observed value for b.
+     * @param m Column sum m.
+     * @param n Column sum n.
+     * @param pooled true to use a pooled variance.
+     * @return z
+     */
+    static double z(int a, int b, int m, int n, boolean pooled) {
+        final BigFraction zz = zSquared(a, b, m, n, pooled);
+        return Math.copySign(Math.sqrt(zz.abs().doubleValue()), zz.signum());
     }
 }

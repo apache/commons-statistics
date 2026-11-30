@@ -38,6 +38,10 @@ class FisherExactTestTest {
         final FisherExactTest test = FisherExactTest.withDefaults();
         Assertions.assertThrows(NullPointerException.class, () ->
             test.with((AlternativeHypothesis) null));
+        for (final double bad : new double[] {-1, 1, 100, Double.NaN}) {
+            Assertions.assertThrows(IllegalArgumentException.class, () ->
+                test.withRelativeTolerance(bad));
+        }
     }
 
     @Test
@@ -216,5 +220,33 @@ class FisherExactTestTest {
         builder.add(Arguments.of(0, 1, 1, 0, 0,
             new double[] {1, 1, 0.5}));
         return builder.build();
+    }
+
+    /**
+     * Test the two-sided p-value. When alternative tables have the same probability within
+     * rounding error to the input table they can be misclassified as less extreme, i.e. not
+     * counted as less-than-or-equal-to the input table. This can change the computed
+     * p-value for the test statistic by a large amount.
+     * See STATISTICS-104.
+     */
+    @ParameterizedTest
+    @MethodSource
+    void testTwoSidedPValue(int a, int b, int c, int d, double p) {
+        final int[][] table = {{a, b}, {c, d}};
+        final FisherExactTest test = FisherExactTest.withDefaults().with(AlternativeHypothesis.TWO_SIDED);
+        final double p1 = test.test(table).getPValue();
+        TestUtils.assertRelativelyEquals(p, p1, 8e-15, "p-value");
+        // Test without the relative tolerance for probability comparisons.
+        // The result is not close to correct.
+        final double p2 = test.withRelativeTolerance(0).test(table).getPValue();
+        Assertions.assertNotEquals(p, p2, p * 0.1, "p-value (no tolerance)");
+    }
+
+    static Stream<Arguments> testTwoSidedPValue() {
+        // Cases for STATISTICS-104
+        return Stream.of(
+            Arguments.of(0, 2, 2, 3, 1.0),
+            Arguments.of(2, 8, 13, 7, 502.0 / 10005)
+        );
     }
 }
