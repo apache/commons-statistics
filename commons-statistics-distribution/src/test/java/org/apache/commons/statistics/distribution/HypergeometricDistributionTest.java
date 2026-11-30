@@ -277,4 +277,121 @@ class HypergeometricDistributionTest extends BaseDiscreteDistributionTest {
         testCumulativeProbabilityInverseMapping(dist, points);
         testSurvivalProbabilityInverseMapping(dist, points);
     }
+
+    /**
+     * Test parameter symmetry in the hypergeometric distribution.
+     * The distribution has parameter symmetry for K and n:
+     * <pre>
+     * f(k; N, K, n) = f(k; N, n, K)
+     * </pre>
+     *
+     * <p>Inexact paired values using symmetric 2x2 contingency tables created a bug in
+     * the FisherExactTest in the inference module. See STATISTICS-104.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "7, 2, 3",
+        "30, 10, 14",
+        "30, 20, 14",
+        "30, 10, 18",
+        "30, 20, 18",
+    })
+    void testParameterSymmetry(int nn, int k, int n) {
+        final HypergeometricDistribution dist1 = HypergeometricDistribution.of(nn, k, n);
+        final HypergeometricDistribution dist2 = HypergeometricDistribution.of(nn, n, k);
+        final int lo = dist1.getSupportLowerBound();
+        final int hi = dist2.getSupportUpperBound();
+        Assertions.assertEquals(lo, dist2.getSupportLowerBound());
+        Assertions.assertEquals(hi, dist2.getSupportUpperBound());
+        for (int i = lo; i <= hi; i++) {
+            Assertions.assertEquals(dist1.logProbability(i), dist2.logProbability(i));
+        }
+    }
+
+    /**
+     * Test symmetry in the hypergeometric distribution. Note it is symmetric when the
+     * population proportion of successes equals 0.5, i.e. K (or n) = N/2 for an even population
+     * size N. This test does not specify n. It can be any value as the distribution is
+     * symmetric when p=0.5. The support for parameter symmetry of K or n should not
+     * choose the min or max (which is consistent) but the value which creates the
+     * binomial probability closest to 0.5. This is also consistent but enforces
+     * symmetry support when either K = N/2, or n = N/2. The underlying binomial
+     * probability computations are symmetric when p=0.5.
+     *
+     * <p>Inexact paired values either side of a symmetric distribution created a bug in
+     * the FisherExactTest in the inference module. See STATISTICS-104.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "8, 4",
+        // STATISTICS-104 case had a table using: N=30, k=10, n=15.
+        // By parameter symmetry this is 30, 15, 10.
+        // Note the UnconditionedExactTest uses a 2x2 contingency table: {{7, 12}, {8, 3}}.
+        // This creates N=30; k=19; n=15. Using a fixed margin of n=15 the Boschloo
+        // method enumerates all k in [0, 30]. Symmetry must be enforced otherwise
+        // tables with the same two-sided p-value are different due to rounding error.
+        "30, 15",
+        // Large
+        "300, 150",
+    })
+    void testSymmetry(int nn, int k) {
+        for (int n = 0; n <= nn; n++) {
+            final HypergeometricDistribution dist = HypergeometricDistribution.of(nn, k, n);
+            final int lo = dist.getSupportLowerBound();
+            final int hi = dist.getSupportUpperBound();
+            for (int i = lo, j = hi; i < j; i++, j--) {
+                Assertions.assertEquals(dist.logProbability(i), dist.logProbability(j));
+            }
+        }
+    }
+
+    /**
+     * Test symmetry at the mode when there are two modes. The mode is:
+     * <pre>
+     * double v = ((double) k + 1) * ((double) n + 1) / (N + 2.0);
+     * int m1 = (int) Math.ceil(v) - 1;
+     * int m2 = (int) Math.floor(v);
+     * </pre>
+     *
+     * <p>There are two modes when v is an exact integer.
+     *
+     * <p>Inexact paired values at a hypergeometric distribution mode exposed a bug in the
+     * FisherExactTest in the inference module. See STATISTICS-104.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "2, 1, 1", // v = 2 * 2 / 4
+        "4, 1, 2", // v = 2 * 3 / 6
+        "7, 2, 2", // v = 3 * 3 / 9
+        "10, 1, 5", // v = 2 * 6 / 12
+        "16, 2, 5", // v = 3 * 6 / 18
+        "16, 14, 5", // v = 15 * 6 / 18
+        // Larger
+        "1798, 9, 179", // v = 10 * 180 / 1800
+        "1798, 19, 179", // v = 20 * 180 / 1800
+        "1798, 129, 179", // v = 130 * 180 / 1800
+        "1798, 179, 179", // v = 180 * 180 / 1800
+        "17999998, 9, 1799999", // v = 10 * 1800000 / 18000000
+        "17999998, 999, 1799999", // v = 1000 * 1800000 / 18000000
+    })
+    void testMode(int nn, int k, int n) {
+        final HypergeometricDistribution dist = HypergeometricDistribution.of(nn, k, n);
+        final double v = ((double) k + 1) * ((double) n + 1) / (nn + 2.0);
+        final int m1 = (int) Math.ceil(v) - 1;
+        final int m2 = (int) Math.floor(v);
+        Assertions.assertEquals(m1 + 1, m2, () -> "m1 + 1: " + v);
+        // Some cases fail unless the mode is handled within the
+        // hypergeometric distribution. Using an exact BigDecimal summation of
+        // the 3 log PMF values does not work.
+        final double l1 = dist.logProbability(m1);
+        Assertions.assertEquals(l1, dist.logProbability(m2), "mode");
+        // Check the distribution is consistent. The rest of the probability
+        // should add to 1. This does not work when n is very large as
+        // the PMF or the CDF/SF are not accurate enough.
+        if (dist.getSupportUpperBound() - dist.getSupportLowerBound() < 10000) {
+            TestUtils.assertEquals(1, 2 * Math.exp(l1) +
+                dist.cumulativeProbability(m1 - 1) + dist.survivalProbability(m2),
+                DoubleTolerances.ulps(10), "cdf(m1-1) + pmf(m1) + pmf(m+1) + sf(m+1)");
+        }
+    }
 }

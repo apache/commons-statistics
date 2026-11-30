@@ -269,7 +269,8 @@ public final class UnconditionedExactTest {
      * An expandable list of (x,y) values. This allows tracking 2D positions stored as
      * a single index.
      */
-    private static class XYList {
+    // package-private for testing
+    static final class XYList {
         /** The maximum size of array to allocate. */
         private final int max;
         /** Width, or maximum x value (exclusive). */
@@ -389,7 +390,7 @@ public final class UnconditionedExactTest {
      * values have been observed. This prevents storing a large number of NaN
      * candidates.
      */
-    static class Candidates {
+    static final class Candidates {
         /** The maximum size of array to allocate. */
         private final int max;
         /** Relative distance from lowest candidate. */
@@ -655,9 +656,9 @@ public final class UnconditionedExactTest {
         // Exhaustive switch statement
         switch (method) {
         case Z_POOLED:
-            return statisticZ(a, b, m, n, true);
+            return statisticZ(a, b, m, n, true, true);
         case Z_UNPOOLED:
-            return statisticZ(a, b, m, n, false);
+            return statisticZ(a, b, m, n, false, true);
         case BOSCHLOO:
             return statisticBoschloo(a, b, m, n);
         }
@@ -735,29 +736,69 @@ public final class UnconditionedExactTest {
     /**
      * Compute the statistic from a Z-test.
      *
+     * <pre>
+     * z = (p1 - p0) / sqrt(v)   ;   v = variance
+     *   = (a/m - b/n) / sqrt(v)
+     *   = (n*a - m*b) / (m*n) / sqrt(v)
+     * </pre>
+     *
+     * <p>The computation can be computed without the normalization division by (n*m).
+     * In this case the returned z statistic is too large. It can be compared to other
+     * z-statistics with less rounding error. The numerator is exact as a long.
+     * The denominator sqrt(v) may be inexact and there is rounding error of the
+     * rational number p / q.
+     *
      * @param a Observed value for a.
      * @param b Observed value for b.
      * @param m Column sum m.
      * @param n Column sum n.
      * @param pooled true to use a pooled variance.
+     * @param normalize true to use normalized p0 and p1
      * @return z
      */
-    private static double statisticZ(int a, int b, int m, int n, boolean pooled) {
-        final double p0 = (double) a / m;
-        final double p1 = (double) b / n;
-        // Avoid NaN generation 0 / 0 when the variance is 0
-        if (p0 != p1) {
-            final double variance;
-            if (pooled) {
-                // Integer sums will not overflow
-                final double p = (double) (a + b) / (m + n);
-                variance = p * (1 - p) * (1.0 / m + 1.0 / n);
-            } else {
-                variance = p0 * (1 - p0) / m + p1 * (1 - p1) / n;
-            }
-            return (p0 - p1) / Math.sqrt(variance);
+    private static double statisticZ(int a, int b, int m, int n, boolean pooled, boolean normalize) {
+        // This computation suffers from rounding error.
+        // Use rational numbers where the numerator is exact. Rounding error
+        // is from the division and potentially inexact denominator.
+        // Note that the product m*n < 2^31 as this is limited by the maximum number of tables.
+        // Tables require m+n < 2^31 and integer sums will not overflow.
+        // p0 = a/m, p1 = b/n. Use a common denominator m*n.
+        final long na = (long) n * a;
+        final long mb = (long) m * b;
+        // Avoid NaN generation 0 / 0 when the variance is 0.
+        // These are the special cases a=b=0 and a=m,b=n (zero numerators in the variance).
+        if (na == mb) {
+            return 0;
         }
-        return 0;
+        final double variance;
+        final double mn = (double) m * n;
+        if (pooled) {
+            // p = (a+b) / (m+n)
+            // v = p * (1-p) * (1/m + 1/n)
+            // [ (a+b) * ((m+n)-(a+b)) / (m+n)^2 ] * ((m+n) / (m*n))
+            // The numerator is an exact long. The error is by rounding a constant division.
+            variance = (a + b) * (long) (m + n - a - b) / (mn * (m + n));
+        } else {
+            // v = p0 * (1 - p0) / m + p1 * (1 - p1) / n
+            // (p0 - p0^2) / m + (p1 - p1^2) / n
+            // (a/m - a^2/m^2) / m + (b/n - b^2/n^2) / n
+            // (m*a - a*a) / m^3 + (n*b - b*b) / n^3
+            // (n^3 * (m*a - a*a) + m^3 * (n*b - b*b)) / (m^3 * n^3)
+            // Use of the common denominator does not eliminate rounding error
+            // Here use the form where the numerators are exact longs. The cube is exact
+            // when the integer m or n <= 208063.
+            final double m3 = (double) m * m * m;
+            final double n3 = (double) n * n * n;
+            variance = ((long) (m - a) * a) / m3 + ((long) (n - b) * b) / n3;
+        }
+        // z = (p0 - p1) / sqrt(variance)
+        // (p0 - p1) = (a/m - b/n)
+        //           = (n*a - m*b) / (m*n)
+        // numerator is exact as a long
+        // m*n is constant and may be exact
+        // variance is rounded
+        // Use an option to avoid the (m*n) factor.
+        return (na - mb) / ((normalize ? mn : 1) * Math.sqrt(variance));
     }
 
     /**
@@ -771,9 +812,20 @@ public final class UnconditionedExactTest {
      * @param tableList List to track more extreme tables.
      * @return observed z
      */
-    private double findExtremeTablesZ(int a, int b, int m, int n, boolean pooled, XYList tableList) {
-        final double statistic = statisticZ(a, b, m, n, pooled);
-        // Identify more extreme tables using the alternate hypothesis
+    // package-private for testing
+    double findExtremeTablesZ(int a, int b, int m, int n, boolean pooled, XYList tableList) {
+        // Identify more extreme tables using the alternate hypothesis.
+        // Note the computation of the z statistic suffers from rounding error.
+        // The less-than-or-equal test does not allow for this. The computation
+        // matches an exact reference on small tables (hundreds of observations)
+        // and has exact identity when table columns are swapped (m, n) <=> (n, m) for
+        // any size table. On very large tables a few ULP difference to misclassify tables
+        // (changing the table list) will not cascade into large relative changes in the
+        // final statistic p-value as the list change is small compared to the total
+        // table count.
+
+        // Use a statistic without the rounding error from division by the (m*n) constant.
+        final double statistic = statisticZ(a, b, m, n, pooled, false);
         final DoublePredicate test;
         if (alternative == AlternativeHypothesis.GREATER_THAN) {
             test = z -> z >= statistic;
@@ -788,36 +840,47 @@ public final class UnconditionedExactTest {
             final double za = Math.abs(statistic);
             test = z -> Math.abs(z) >= za;
         }
-        // Precompute factors
-        final double mn = (double) m + n;
-        final double norm = 1.0 / m + 1.0 / n;
+        // This duplicates statisticZ with pre-computed factors and using a=i; b=j.
+        final double mn = (double) m * n;
+        // Pooled normalising factor
+        final double norm = mn * (m + n);
+        // Unpooled normalising factors
+        final double m3 = (double) m * m * m;
+        final double n3 = (double) n * n * n;
         double z;
-        // Process all possible tables
+        // Process all possible tables.
+        // Handle the special cases i=j=0 and i=m,j=n (no variance) outside the loop.
+        // The inner loop over j adjusts the start and end to avoid these.
+        // Note a mirror of columns (m, n) <=> (n, m) negates the z-score so the inference
+        // test is symmetric.
+        if (test.test(0)) {
+            tableList.add(0, 0);
+            tableList.add(m, n);
+        }
         for (int i = 0; i <= m; i++) {
-            final double p0 = (double) i / m;
-            final double vp0 = p0 * (1 - p0) / m;
-            for (int j = 0; j <= n; j++) {
-                final double p1 = (double) j / n;
-                // Avoid NaN generation 0 / 0 when the variance is 0
-                if (p0 == p1) {
-                    z = 0;
+            final long ni = (long) n * i;
+            // Pooled variance
+            final long mpnmi = m + n - i;
+            // Unpooled variance
+            final double vi = ((long) (m - i) * i) / m3;
+            final int endN = i == m ? n - 1 : n;
+            for (int j = i == 0 ? 1 : 0; j <= endN; j++) {
+                final long mj = (long) m * j;
+                final double variance;
+                if (pooled) {
+                    variance = (i + j) * (mpnmi - j) / norm;
                 } else {
-                    final double variance;
-                    if (pooled) {
-                        // Integer sums will not overflow
-                        final double p = (i + j) / mn;
-                        variance = p * (1 - p) * norm;
-                    } else {
-                        variance = vp0 + p1 * (1 - p1) / n;
-                    }
-                    z = (p0 - p1) / Math.sqrt(variance);
+                    variance = vi + ((long) (n - j) * j) / n3;
                 }
+                // Avoid division of (ni - mj) by (m*n)
+                z = (ni - mj) / Math.sqrt(variance);
                 if (test.test(z)) {
                     tableList.add(i, j);
                 }
             }
         }
-        return statistic;
+        // Recompute the correct Z
+        return statisticZ(a, b, m, n, pooled, true);
     }
 
     /**
@@ -855,6 +918,13 @@ public final class UnconditionedExactTest {
         // two-sided: Find all i where Pr(X = i) <= Pr(X = k) and sum them.
         // Logic is the same as FisherExactTest but using the probability (PMF), which
         // is cached, rather than the logProbability.
+
+        // Note: This does not search <= pK with a relative tolerance (t): pk * (1+t)
+        // On small table sizes equal values occur at the mode of a bimodal
+        // hypergeometric distribution, or where the entire distribution is symmetric:
+        // N/2 = k (or n by parameter symmetry). The underlying hypergeometric distribution
+        // implementation handles either case of known symmetry.
+        // The special case at the mode returns 1.
         final double pk = distribution.pmf(k);
 
         final int m1 = distribution.getLowerMode();
@@ -878,11 +948,8 @@ public final class UnconditionedExactTest {
             return distribution.cdf(i) +
                    distribution.sf(k - 1);
         }
-        // k == mode
-        // Edge case where the sum of probabilities will be either
-        // 1 or 1 - Pr(X = mode) where mode != k
-        final double pm = distribution.pmf(k == m1 ? m2 : m1);
-        return pm > pk ? 1 - pm : 1;
+        // k == mode : all p(i) are equal or lower
+        return 1.0;
     }
 
     /**
@@ -897,6 +964,16 @@ public final class UnconditionedExactTest {
      * @return observed p-value
      */
     private double findExtremeTablesBoschloo(int a, int b, int m, int n, XYList tableList) {
+        // Note: This compares probabilities without a relative tolerance (t).
+        // It could be added using statistic * (1+t).
+        // On small input tables a misclassification can significantly change the result
+        // as the table list size change is relatively large compared to the total table count.
+        // This is currently handled by supporting symmetry in the hypergeometric
+        // distribution used to compute the Fisher p-value. This removes
+        // misclassifcation in the two-sided case when values on either side of
+        // the mode for a symmetric distribution are equal. The 2x2 table candidates
+        // corresponding to each side will have the same p-value.
+
         final double statistic = statisticBoschloo(a, b, m, n);
 
         // Function to compute the statistic

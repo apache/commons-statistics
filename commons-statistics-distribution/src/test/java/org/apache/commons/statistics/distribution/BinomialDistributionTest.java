@@ -275,4 +275,125 @@ class BinomialDistributionTest extends BaseDiscreteDistributionTest {
         }
         return new BigDecimal(nCk).multiply(result);
     }
+
+    /**
+     * Test symmetry in the binomial distribution when p=0.5.
+     *
+     * <p>Inexact paired values either side of a symmetric distribution created a bug in the
+     * BinomialTest in the inference module. See STATISTICS-104.
+     * Error cases were for n in {3, 13, 19, 21}.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3, 10, 11, 12, 13, 19, 21, 30, 31, 100, 101})
+    void testSymmetry(int n) {
+        final BinomialDistribution dist = BinomialDistribution.of(n, 0.5);
+        for (int i = 0; i <= n / 2; i++) {
+            Assertions.assertEquals(dist.logProbability(i), dist.logProbability(n - i));
+        }
+    }
+
+    /**
+     * Test symmetry at the mode when there are two modes. The mode is:
+     * <pre>
+     * int m1 = (int) Math.ceil((n + 1.0) * p) - 1;
+     * int m2 = (int) Math.floor((n + 1.0) * p);
+     * </pre>
+     *
+     * <p>There are two modes when (n+1) * p is an exact integer.
+     *
+     * <p>Inexact paired values at a bimodal distribution exposed a bug in the
+     * BinomialTest in the inference module. See STATISTICS-104.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        // Require (n+1)*p to be integer
+        // p = integer / (n+1) is a representable double
+
+        // 1-digit representable double is the p=0.5 symmetry case
+
+        // 2-digit representable doubles
+        "3, 0.25", // 1/4
+        "3, 0.75", // 3/4
+        "7, 0.25", // 1/4
+        "7, 0.75", // 3/4
+        "11, 0.25", // 1/4
+        "11, 0.75", // 3/4
+        // 3-digit representable doubles
+        "7, 0.125", // 1/8
+        "7, 0.375", // 3/8
+        "7, 0.625", // 5/8
+        "7, 0.875", // 7/8
+        "15, 0.125", // 1/8
+        "15, 0.375", // 3/8
+        "15, 0.625", // 5/8
+        "15, 0.875", // 7/8
+        "23, 0.125", // 1/8
+        "23, 0.375", // 3/8
+        "23, 0.625", // 5/8
+        "23, 0.875", // 7/8
+        // Larger
+        "1023, 0.908203125", // 930/1024
+        "1023, 0.9091796875", // 931/1024
+        "1023, 0.91015625", // 932/1024
+        "1023, 0.9111328125", // 933/1024
+        "2147483647, 4.6566128730773926E-10", // 1/2^31
+        "2147483647, 0.16986663592979312", // 364785823/2^31
+        "2147483647, 0.8217924381606281", // 1764785823/2^31
+        "2147483647, 0.9999999995343387", // (2^31 - 1)/2^31
+    })
+    void testMode(int n, double p) {
+        final BinomialDistribution dist = BinomialDistribution.of(n, p);
+        final int m1 = (int) Math.ceil((n + 1.0) * p) - 1;
+        final int m2 = (int) Math.floor((n + 1.0) * p);
+        Assertions.assertEquals(m1 + 1, m2, () -> "m1 + 1: " + (n + 1.0) * p);
+        // Some cases fail unless the mode is handled within the
+        // saddle-point expansion
+        final double l1 = dist.logProbability(m1);
+        Assertions.assertEquals(l1, dist.logProbability(m2), "mode");
+        // Ensure coverage of logic to detect both lower and upper mode.
+        // The method must be called with a value that is not either mode.
+        if (m1 > 0) {
+            Assertions.assertTrue(dist.logProbability(m1 - 1) < l1, "Below lower mode");
+        }
+        if (m2 < n) {
+            Assertions.assertTrue(dist.logProbability(m2 + 1) < l1, "Above lower mode");
+        }
+        // Check the distribution is consistent. The rest of the probability
+        // should add to 1. This does not work when n is very large as
+        // the PMF or the CDF/SF are not accurate enough.
+        if (n < 100000) {
+            TestUtils.assertEquals(1, 2 * Math.exp(l1) +
+                dist.cumulativeProbability(m1 - 1) + dist.survivalProbability(m2),
+                DoubleTolerances.ulps(10), "cdf(m1-1) + pmf(m1) + pmf(m+1) + sf(m+1)");
+        }
+    }
+
+    /**
+     * STATISTICS-104 updated the binomial log probability to support symmetry.
+     * One test case resource file failed at the existing 2e-15 accuracy.
+     * This documents the change of tolerance around the failing value.
+     */
+    @Test
+    void testStatistics104PMF() {
+        final BinomialDistribution dist = BinomialDistribution.of(10, 0.3);
+        // R value from the reference file:
+        // 1.3778099999999990615e-04
+        // Java implementation can output either:
+        // 1.377810000000004E-4
+        // 1.377809999999999E-4
+        // This is due to a difference in the JDK Math implementation.
+        // The saddle-point expansion uses log and the PMF uses exp.
+        // log(1.377810000000004E-4) and log(1.377809999999999E-4) are 2 ULP apart.
+        final double pj = dist.probability(9);
+        // The exact result sits in between the two values above.
+        // new BigDecimal(1 - 0.7).pow(9).multiply(new BigDecimal(0.7)).multiply(new BigDecimal(10)).doubleValue()
+        final double expected = 1.3778100000000018E-4;
+        TestUtils.assertEquals(expected, pj, DoubleTolerances.ulps(10));
+        // The two PMF values are +8 or -10 to the exact result.
+        // If the Java version computes the upper one then it is 18 ULP different from R
+        // but closer to the exact result.
+        // The test case has been updated to use 2^-48 relative eps (5 bits) ~ 4e-15.
+        TestUtils.assertEquals(expected, 1.377810000000004E-4, DoubleTolerances.ulps(8));
+        TestUtils.assertEquals(expected, 1.377809999999999E-4, DoubleTolerances.ulps(10));
+    }
 }

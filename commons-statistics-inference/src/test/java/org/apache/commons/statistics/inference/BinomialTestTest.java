@@ -120,7 +120,7 @@ class BinomialTestTest {
             // Find all i where Pr(X = i) <= Pr(X = k) and sum them.
             expected = Math.min(maxP, Arrays.stream(pk).filter(x -> x <= pk[k]).sum());
             TestUtils.assertProbability(expected,
-                    twoSided.test(n, k, p).getPValue(), eps,
+                twoSided.test(n, k, p).getPValue(), eps,
                 () -> "two-sided: k=" + k);
         });
     }
@@ -276,5 +276,45 @@ class BinomialTestTest {
         builder.add(Arguments.of(150, 17, 0.25,
                 new double[] {4.229481760264341e-05, 0.9999911956737946, 2.399451075709081e-05}));
         return builder.build();
+    }
+
+    /**
+     * Test the two-sided p-value. When alternative p(i) have the same probability within
+     * rounding error to the input p(k) they can be misclassified as less extreme, i.e. not
+     * counted as less-than-or-equal-to p(k). This can change the computed
+     * p-value for the test statistic by a large amount.
+     * See STATISTICS-104.
+     */
+    @ParameterizedTest
+    @MethodSource
+    void testTwoSidedPValue(int n, int k, double probability, double p) {
+        final BinomialTest test = BinomialTest.withDefaults().with(AlternativeHypothesis.TWO_SIDED);
+        final double p1 = test.test(n, k, probability).getPValue();
+        TestUtils.assertRelativelyEquals(p, p1, 1e-15, "p-value");
+    }
+
+    static Stream<Arguments> testTwoSidedPValue() {
+        // Cases for STATISTICS-104
+        // Note that many cases uses a symmetric distribution (p=0.5).
+        // This is fixed in the BinomialDistribution to use symmetry when p=0.5.
+        // Other cases use the observed value at the mode (see p=0.75 example).
+        // This is fixed in the BinomialDistribution to return the same value
+        // for each mode of a bimodal distribution.
+        return Stream.of(
+            // Cases at the mode of the distribution
+            Arguments.of(3, 2, 0.5, 1.0),
+            Arguments.of(21, 10, 0.5, 1.0),
+            // These cases are below the mode of a symmetric distribution.
+            // The upper half probability should equal the lower half at the target k.
+            // p(k; n, p) = Binom(n, k) * p^k (1-p)^k
+            Arguments.of(13, 3, 0.5,
+                BinomialDistribution.of(13, 0.5).cumulativeProbability(3) +
+                BinomialDistribution.of(13, 0.5).survivalProbability(13 - 4)),
+            Arguments.of(19, 5, 0.5,
+                BinomialDistribution.of(19, 0.5).cumulativeProbability(5) +
+                BinomialDistribution.of(19, 0.5).survivalProbability(19 - 6)),
+            // A case at the mode of a non-symmetric distribution
+            Arguments.of(11, 9, 0.75, 1.0)
+        );
     }
 }

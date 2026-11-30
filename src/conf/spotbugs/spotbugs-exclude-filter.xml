@@ -35,6 +35,7 @@
     <Or>
       <Method name="getStirlingError" />
       <Method name="getDeviancePart" />
+      <Method name="logBinomialProbability" />
     </Or>
     <Bug pattern="FE_FLOATING_POINT_EQUALITY" />
   </Match>
@@ -63,6 +64,13 @@
       <Method name="findExtremeTablesZ" />
       <Method name="statisticZ" />
     </Or>
+    <Bug pattern="FE_FLOATING_POINT_EQUALITY" />
+  </Match>
+
+  <!-- Testing the mode as a double is an integer -->
+  <Match>
+    <Class name="org.apache.commons.statistics.distribution.HypergeometricDistribution" />
+    <Method name="&lt;init&gt;"/>
     <Bug pattern="FE_FLOATING_POINT_EQUALITY" />
   </Match>
 

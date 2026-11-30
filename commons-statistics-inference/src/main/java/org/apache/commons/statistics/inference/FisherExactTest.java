@@ -187,6 +187,13 @@ public final class FisherExactTest {
         // The current HypergeometricDistribution is faster using log probability
         // as it omits a call to Math.exp.
 
+        // Note: This does not search <= pK with a relative tolerance (t): log(pk) + log1p(t)
+        // On small table sizes equal values occur at the mode of a bimodal
+        // hypergeometric distribution, or where the entire distribution is symmetric:
+        // N/2 = k (or n by parameter symmetry). The underlying hypergeometric distribution
+        // implementation handles either case of known symmetry.
+        // The special case at the mode returns 1.
+
         // Use the mode as the point of largest probability.
         // The lower or upper mode is important for the search below.
         final int nn = distribution.getPopulationSize();
@@ -216,11 +223,7 @@ public final class FisherExactTest {
             return distribution.cumulativeProbability(i) +
                    distribution.survivalProbability(k - 1);
         }
-        // k == mode
-        // Edge case where the sum of probabilities will be either
-        // 1 or 1 - Pr(X = mode) where mode != k
-        final double pk = distribution.probability(k);
-        final double pm = distribution.probability(k == m1 ? m2 : m1);
-        return pm > pk ? 1 - pm : 1;
+        // k == mode : all p(i) are equal or lower
+        return 1.0;
     }
 }

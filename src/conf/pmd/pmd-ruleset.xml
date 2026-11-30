@@ -182,7 +182,8 @@
         value="./ancestor-or-self::ClassDeclaration[@SimpleName='AbstractContinuousDistribution'
           or @SimpleName='KolmogorovSmirnovTest' or @SimpleName='KolmogorovSmirnovDistribution'
           or @SimpleName='MannWhitneyUTest' or @SimpleName='BracketFinder'
-          or @SimpleName='BrentOptimizer' or @SimpleName='UnconditionedExactTest']"/>
+          or @SimpleName='BrentOptimizer' or @SimpleName='UnconditionedExactTest'
+          or @SimpleName='SaddlePointExpansionUtils']"/>
     </properties>
   </rule>
   <rule ref="category/java/design.xml/GodClass">
