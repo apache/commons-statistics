@@ -385,15 +385,14 @@ class BinomialDistributionTest extends BaseDiscreteDistributionTest {
         // The saddle-point expansion uses log and the PMF uses exp.
         // log(1.377810000000004E-4) and log(1.377809999999999E-4) are 2 ULP apart.
         final double pj = dist.probability(9);
-        // The exact result sits in between the two values above.
-        // new BigDecimal(1 - 0.7).pow(9).multiply(new BigDecimal(0.7)).multiply(new BigDecimal(10)).doubleValue()
-        final double expected = 1.3778100000000018E-4;
-        TestUtils.assertEquals(expected, pj, DoubleTolerances.ulps(10));
-        // The two PMF values are +8 or -10 to the exact result.
-        // If the Java version computes the upper one then it is 18 ULP different from R
-        // but closer to the exact result.
+        // The exact result is:
+        // new BigDecimal(0.3).pow(9).multiply(new BigDecimal(1 - 0.3)).multiply(new BigDecimal(10)).doubleValue()
+        final double expected = 1.3778099999999993E-4;
+        TestUtils.assertEquals(expected, pj, DoubleTolerances.ulps(17));
+        // The two PMF values are -1 or +17 ULP to the exact result rounded to double.
+        // If the Java version computes the upper one then it is 18 ULP different from R.
         // The test case has been updated to use 2^-48 relative eps (5 bits) ~ 4e-15.
-        TestUtils.assertEquals(expected, 1.377810000000004E-4, DoubleTolerances.ulps(8));
-        TestUtils.assertEquals(expected, 1.377809999999999E-4, DoubleTolerances.ulps(10));
+        TestUtils.assertEquals(expected, 1.377810000000004E-4, DoubleTolerances.ulps(17));
+        TestUtils.assertEquals(expected, 1.377809999999999E-4, DoubleTolerances.ulps(1));
     }
 }
