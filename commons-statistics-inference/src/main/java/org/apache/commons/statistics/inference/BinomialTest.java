@@ -123,7 +123,7 @@ public final class BinomialTest {
         } else if (alternative == AlternativeHypothesis.LESS_THAN) {
             p = distribution.cumulativeProbability(numberOfSuccesses);
         } else {
-            p = twoSidedBinomialTest(numberOfTrials, numberOfSuccesses, probability, distribution);
+            p = twoSidedBinomialTest(numberOfSuccesses, distribution);
         }
         return new BaseSignificanceResult((double) numberOfSuccesses / numberOfTrials, p);
     }
@@ -132,20 +132,29 @@ public final class BinomialTest {
      * Returns the <i>observed significance level</i>, or p-value, associated with a
      * two-sided binomial test about the probability of success \( \pi \).
      *
-     * @param n Number of trials performed.
      * @param k Number of successes observed.
-     * @param probability Assumed probability of a single trial under the null
-     * hypothesis.
      * @param distribution Binomial distribution.
      * @return p-value
      */
-    private static double twoSidedBinomialTest(int n, int k, double probability,
+    private static double twoSidedBinomialTest(int k,
                                                BinomialDistribution distribution) {
+        // Obtain n and p from the distribution
+        final int n = distribution.getNumberOfTrials();
+        final double probability = distribution.getProbabilityOfSuccess();
+
         // Find all i where Pr(X = i) <= Pr(X = k) and sum them.
         // Exploit the known unimodal distribution to increase the
         // search speed. Note the search depends only on magnitude differences.
         // The current BinomialDistribution is faster using log probability
         // as it omits a call to Math.exp.
+
+        // Note: This compares probabilities without a relative tolerance (t).
+        // It could be added using statistic + log1p(t).
+        // On small n distributions a failed p-value comparison can significantly change the
+        // result. This is handled by supporting symmetry in the binomial
+        // distribution. Values (m-i) and (m+i) either side of the mode will have
+        // equal p-values when the distribution is symmetric (p=0.5).
+        // The special case at the mode returns 1.
 
         // Use the mode as the point of largest probability.
         // The lower or upper mode is important for the search below.
@@ -170,11 +179,7 @@ public final class BinomialTest {
             return distribution.cumulativeProbability(i) +
                    distribution.survivalProbability(k - 1);
         }
-        // k == mode
-        // Edge case where the sum of probabilities will be either
-        // 1 or 1 - Pr(X = mode) where mode != k
-        final double pk = distribution.probability(k);
-        final double pm = distribution.probability(k == m1 ? m2 : m1);
-        return pm > pk ? 1 - pm : 1;
+        // k == mode : all p(i) are equal or lower
+        return 1.0;
     }
 }

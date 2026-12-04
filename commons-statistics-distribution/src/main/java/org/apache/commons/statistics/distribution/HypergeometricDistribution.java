@@ -63,13 +63,18 @@ public final class HypergeometricDistribution extends AbstractDiscreteDistributi
     private final int lowerBound;
     /** The upper bound of the support (inclusive). */
     private final int upperBound;
-    /** Binomial probability of success (sampleSize / populationSize). */
+    /** The effective sample size for the binomial probability p and q.
+     * Either sampleSize or populationSize using sample vs. population duality. */
+    private final int effectiveSampleSize;
+    /** Binomial probability of success (n / populationSize). */
     private final double bp;
-    /** Binomial probability of failure ((populationSize - sampleSize) / populationSize). */
+    /** Binomial probability of failure ((populationSize - n) / populationSize). */
     private final double bq;
     /** Cached midpoint of the CDF/SF. The array holds [x, cdf(x)] for the midpoint x.
      * Used for the cumulative probability functions. */
     private double[] midpoint;
+    /** Used to return an equal value for a bimodel distribution. */
+    private final int upperMode;
 
     /** Create an instance.
      * @param populationSize Population size.
@@ -84,8 +89,26 @@ public final class HypergeometricDistribution extends AbstractDiscreteDistributi
         this.sampleSize = sampleSize;
         lowerBound = getLowerDomain(populationSize, numberOfSuccesses, sampleSize);
         upperBound = getUpperDomain(numberOfSuccesses, sampleSize);
-        bp = (double) sampleSize / populationSize;
-        bq = (double) (populationSize - sampleSize) / populationSize;
+        // The PMF uses sample vs. population duality
+        // f(k; N, K, n) = f(k; N, n, K)
+        // k = number of successes; n = sample size
+        // Choose p = K / N or n / N closest to 0.5
+        // This ensures a symmetric distribution is chosen at p=0.5
+        // 2N * |K / N - 1 / 2| < 2N * |n / N - 1 / 2|
+        final long dk = Math.abs(2L * numberOfSuccesses - populationSize);
+        final long dn = Math.abs(2L * sampleSize - populationSize);
+        effectiveSampleSize = dk < dn ? numberOfSuccesses : sampleSize;
+        bp = (double) effectiveSampleSize / populationSize;
+        bq = (double) (populationSize - effectiveSampleSize) / populationSize;
+        // Compute the mode.
+        // This is to enforce exact equality at each mode of a bimodel distribution.
+        final double v = ((double) numberOfSuccesses + 1) * ((double) sampleSize + 1) / (populationSize + 2.0);
+        // mode is ceil(v) - 1 or floor(v).
+        // When v is an exact integer there are two modes.
+        // Note numberOfSuccesses <= populationSize so 0 < v < sampleSize + 1.
+        // No requirement to check 0 < m2 <= upperBound.
+        final double m2 = Math.floor(v);
+        upperMode = m2 == v ? (int) m2 : -1;
     }
 
     /**
@@ -229,13 +252,34 @@ public final class HypergeometricDistribution extends AbstractDiscreteDistributi
      * @return log(P(X = x))
      */
     private double computeLogProbability(int x) {
+        // The PMF uses sample vs. population duality
+        // f(k; N, K, n) = f(k; N, n, K)
+        // K = number of successes, n = sample size, or vice versa.
+        // This is chosen in the constructor.
+        final int n = effectiveSampleSize;
+        final int k = effectiveSampleSize == sampleSize ? numberOfSuccesses : sampleSize;
+
+        // Compute p1 + p2 - p3
+        // Sum terms in magnitude order to reduce cancellation.
+        // An exact sum with BigDecimal cannot create an equal PMF at a bimodal distribution
+        // so this is handled by using the lower mode (upper mode > 0 or unset at -1).
+        final int xx = x == upperMode ? x - 1 : x;
         final double p1 =
-                SaddlePointExpansionUtils.logBinomialProbability(x, numberOfSuccesses, bp, bq);
+                SaddlePointExpansionUtils.logBinomialProbability(xx, k, bp, bq);
         final double p2 =
-                SaddlePointExpansionUtils.logBinomialProbability(sampleSize - x,
-                        populationSize - numberOfSuccesses, bp, bq);
+                SaddlePointExpansionUtils.logBinomialProbability(n - xx,
+                        populationSize - k, bp, bq);
         final double p3 =
-                SaddlePointExpansionUtils.logBinomialProbability(sampleSize, populationSize, bp, bq);
+                SaddlePointExpansionUtils.logBinomialProbability(n, populationSize, bp, bq);
+        // All are negative. Use the largest magnitude term last.
+        if (p1 < p2) {
+            if (p1 < p3) {
+                return p2 - p3 + p1;
+            }
+            // p3 is largest ... fall-through
+        } else if (p2 < p3) {
+            return p1 - p3 + p2;
+        }
         return p1 + p2 - p3;
     }
 
