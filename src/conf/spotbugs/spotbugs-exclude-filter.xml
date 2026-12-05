@@ -69,7 +69,7 @@
 
   <!-- Testing the mode as a double is an integer -->
   <Match>
-    <Class name="org.apache.commons.statistics.distribution.HypergeometricDistribution" />
+    <Class name="org.apache.commons.statistics.distribution.BinomialDistribution" />
     <Method name="&lt;init&gt;"/>
     <Bug pattern="FE_FLOATING_POINT_EQUALITY" />
   </Match>

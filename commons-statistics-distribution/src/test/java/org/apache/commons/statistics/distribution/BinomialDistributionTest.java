@@ -346,17 +346,20 @@ class BinomialDistributionTest extends BaseDiscreteDistributionTest {
         final int m1 = (int) Math.ceil((n + 1.0) * p) - 1;
         final int m2 = (int) Math.floor((n + 1.0) * p);
         Assertions.assertEquals(m1 + 1, m2, () -> "m1 + 1: " + (n + 1.0) * p);
-        // Some cases fail unless the mode is handled within the
-        // saddle-point expansion
+        // Some cases fail unless the mode is handled within the distribution
         final double l1 = dist.logProbability(m1);
         Assertions.assertEquals(l1, dist.logProbability(m2), "mode");
+        final double p1 = dist.probability(m1);
+        Assertions.assertEquals(p1, dist.probability(m2), "mode pmf");
         // Ensure coverage of logic to detect both lower and upper mode.
         // The method must be called with a value that is not either mode.
         if (m1 > 0) {
             Assertions.assertTrue(dist.logProbability(m1 - 1) < l1, "Below lower mode");
+            Assertions.assertTrue(dist.probability(m1 - 1) < p1, "Below lower mode pmf");
         }
         if (m2 < n) {
             Assertions.assertTrue(dist.logProbability(m2 + 1) < l1, "Above lower mode");
+            Assertions.assertTrue(dist.probability(m2 + 1) < p1, "Above lower mode pmf");
         }
         // Check the distribution is consistent. The rest of the probability
         // should add to 1. This does not work when n is very large as

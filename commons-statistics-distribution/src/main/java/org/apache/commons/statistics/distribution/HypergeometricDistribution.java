@@ -73,8 +73,11 @@ public final class HypergeometricDistribution extends AbstractDiscreteDistributi
     /** Cached midpoint of the CDF/SF. The array holds [x, cdf(x)] for the midpoint x.
      * Used for the cumulative probability functions. */
     private double[] midpoint;
-    /** Used to return an equal value for a bimodel distribution. */
+    /** The upper mode of a bimodal distribution; otherwise -1.
+     * Used to return an equal value for both modes of a bimodal distribution. */
     private final int upperMode;
+    /** The mode of a bimodal distribution used to compute the value for both modes. */
+    private final int evaluatedMode;
 
     /** Create an instance.
      * @param populationSize Population size.
@@ -101,14 +104,17 @@ public final class HypergeometricDistribution extends AbstractDiscreteDistributi
         bp = (double) effectiveSampleSize / populationSize;
         bq = (double) (populationSize - effectiveSampleSize) / populationSize;
         // Compute the mode.
-        // This is to enforce exact equality at each mode of a bimodel distribution.
-        final double v = ((double) numberOfSuccesses + 1) * ((double) sampleSize + 1) / (populationSize + 2.0);
-        // mode is ceil(v) - 1 or floor(v).
+        // This is to enforce exact equality at each mode of a bimodal distribution.
+        // The mode is ceil(v) - 1 or floor(v) with v = (K + 1) * (n + 1) / (N + 2).
         // When v is an exact integer there are two modes.
         // Note numberOfSuccesses <= populationSize so 0 < v < sampleSize + 1.
         // No requirement to check 0 < m2 <= upperBound.
-        final double m2 = Math.floor(v);
-        upperMode = m2 == v ? (int) m2 : -1;
+        upperMode = getUpperModeOfBimodal(populationSize, numberOfSuccesses, sampleSize);
+        // When bimodal the choice of mode is consistent when parameters are reflected.
+        // When bp != 0.5 the distribution is skewed and the mode is chosen on the side
+        // of the skewed tail.
+        evaluatedMode = upperMode < 0 ? -1 :
+            selectMode(populationSize, numberOfSuccesses, sampleSize, upperMode);
     }
 
     /**
@@ -174,6 +180,59 @@ public final class HypergeometricDistribution extends AbstractDiscreteDistributi
      */
     private static int getUpperDomain(int k, int n) {
         return Math.min(n, k);
+    }
+
+    /**
+     * Gets the upper mode if the distribution is bimodal; otherwise -1.
+     *
+     * <p>The distribution is bimodal when {@code v = (K + 1) * (n + 1) / (N + 2)} is an
+     * integer. The modes are {@code v - 1} and {@code v}. This uses exact integer
+     * arithmetic. Detection of a bimodal distribution is unchanged by the parameter
+     * symmetries {@code f(k; N, K, n) = f(k; N, n, K)} and {@code K -> N - K}
+     * (or {@code n -> N - n}):
+     * {@code (N - K + 1) * (n + 1) = (n + 1) * (N + 2) - (K + 1) * (n + 1)}.
+     *
+     * @param populationSize Population size (N).
+     * @param numberOfSuccesses Number of successes in the population (K).
+     * @param sampleSize Sample size (n).
+     * @return the upper mode, or -1
+     */
+    private static int getUpperModeOfBimodal(int populationSize, int numberOfSuccesses, int sampleSize) {
+        final long v = ((long) numberOfSuccesses + 1) * ((long) sampleSize + 1);
+        final long d = (long) populationSize + 2;
+        return v % d == 0 ? (int) (v / d) : -1;
+    }
+
+    /**
+     * Select the mode of a bimodal distribution used to compute the value for both modes.
+     *
+     * <p>The two modes are mathematically equal but may be computed with different rounding.
+     * The selected mode is the one closest to the mean {@code K * n / N}, i.e. the mode
+     * {@code x} that minimises {@code |x * N - K * n|}.
+     *
+     * <p>For a 2-by-2 contingency table {@code {{a, b}, {c, d}}} with
+     * {@code N = a + b + c + d}, {@code K = a + b}, {@code n = a + c} and {@code x = a}
+     * (as used in Fisher's exact test) this is {@code |a * d - b * c|}. This is unchanged
+     * when the table is reflected: swap the rows ({@code K -> N - K}, {@code x -> n - x});
+     * swap the columns ({@code n -> N - n}, {@code x -> K - x}); or transpose
+     * ({@code K <-> n}). A reflected distribution selects the reflected mode. When both
+     * modes are the same distance from the mean the two mode tables are reflections of
+     * each other within the same distribution and compute the same value; the lower mode
+     * is selected.
+     *
+     * @param populationSize Population size (N).
+     * @param numberOfSuccesses Number of successes in the population (K).
+     * @param sampleSize Sample size (n).
+     * @param upperMode Upper mode of the bimodal distribution.
+     * @return the selected mode
+     */
+    private static int selectMode(int populationSize, int numberOfSuccesses, int sampleSize, int upperMode) {
+        // Distance from the mean (scaled by N) of each mode: |x * N - K * n|.
+        // Exact: x, K, n <= N < 2^31 and products are < 2^62.
+        final long kn = (long) numberOfSuccesses * sampleSize;
+        final long d1 = Math.abs((long) (upperMode - 1) * populationSize - kn);
+        final long d2 = Math.abs((long) upperMode * populationSize - kn);
+        return d2 < d1 ? upperMode : upperMode - 1;
     }
 
     /**
@@ -248,10 +307,29 @@ public final class HypergeometricDistribution extends AbstractDiscreteDistributi
     /**
      * Compute the log probability.
      *
+     * <p>For a bimodal distribution both modes return the value computed at the
+     * selected mode. This is consistent when the distribution is reflected
+     * (e.g. {@code x -> n - x} with {@code K -> N - K}).
+     *
+     * @param x Value.
+     * @return log(P(X = x))
+     * @see #selectMode(int, int, int, int)
+     */
+    private double computeLogProbability(int x) {
+        final int m = upperMode;
+        if (m > 0 && (x == m || x == m - 1)) {
+            return computeLogProbabilityImpl(evaluatedMode);
+        }
+        return computeLogProbabilityImpl(x);
+    }
+
+    /**
+     * Compute the log probability.
+     *
      * @param x Value.
      * @return log(P(X = x))
      */
-    private double computeLogProbability(int x) {
+    private double computeLogProbabilityImpl(int x) {
         // The PMF uses sample vs. population duality
         // f(k; N, K, n) = f(k; N, n, K)
         // K = number of successes, n = sample size, or vice versa.
@@ -261,13 +339,13 @@ public final class HypergeometricDistribution extends AbstractDiscreteDistributi
 
         // Compute p1 + p2 - p3
         // Sum terms in magnitude order to reduce cancellation.
-        // An exact sum with BigDecimal cannot create an equal PMF at a bimodal distribution
-        // so this is handled by using the lower mode (upper mode > 0 or unset at -1).
-        final int xx = x == upperMode ? x - 1 : x;
+        // Note: The binomial terms are evaluated without detection of a bimodal
+        // binomial distribution. Any such detection (using rounded p and q) is not
+        // symmetric when the hypergeometric parameters are reflected.
         final double p1 =
-                SaddlePointExpansionUtils.logBinomialProbability(xx, k, bp, bq);
+                SaddlePointExpansionUtils.logBinomialProbability(x, k, bp, bq);
         final double p2 =
-                SaddlePointExpansionUtils.logBinomialProbability(n - xx,
+                SaddlePointExpansionUtils.logBinomialProbability(n - x,
                         populationSize - k, bp, bq);
         final double p3 =
                 SaddlePointExpansionUtils.logBinomialProbability(n, populationSize, bp, bq);

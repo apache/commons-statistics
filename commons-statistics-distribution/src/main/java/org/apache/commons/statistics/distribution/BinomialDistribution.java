@@ -48,6 +48,11 @@ public final class BinomialDistribution extends AbstractDiscreteDistribution {
     private final double pmf0;
     /** Cached value for pmf(x=n). */
     private final double pmfn;
+    /** The upper mode of a bimodal distribution; otherwise -1.
+     * Used to return an equal value for both modes of a bimodal distribution. */
+    private final int upperMode;
+    /** The mode of a bimodal distribution used to compute the value for both modes. */
+    private final int evaluatedMode;
 
     /** Create an instance.
      * @param trials Number of trials.
@@ -67,6 +72,19 @@ public final class BinomialDistribution extends AbstractDiscreteDistribution {
             pmf0 = Math.exp(numberOfTrials * Math.log1p(-probabilityOfSuccess));
         }
         pmfn = Math.pow(probabilityOfSuccess, numberOfTrials);
+        // The mode is ceil((n+1)*p) - 1 or floor((n+1)*p). When (n+1)*p is an
+        // integer the distribution has two modes. If p=0 or p=1 then (n+1)*p
+        // is 0 or n+1 and the distribution is not bimodal in the support [0, n].
+        final double mode = (trials + 1.0) * p;
+        upperMode = mode == Math.floor(mode) && mode >= 1 && mode <= trials ? (int) mode : -1;
+        // For a bimodal distribution use the mode closest to the mean.
+        // With m = (n+1)*p the mean n*p = m - p is (1-p) from m-1 and p from m.
+        // When p = 0.5 the modes are the same distance from the mean. The distribution
+        // is symmetric and both modes compute the same value; the lower mode is used.
+        // When p != 0.5 the distribution is skewed and the mode is chosen on the side
+        // of the skewed tail.
+        evaluatedMode = upperMode < 0 ? -1 :
+            p < HALF ? upperMode : upperMode - 1;
     }
 
     /**
@@ -112,7 +130,23 @@ public final class BinomialDistribution extends AbstractDiscreteDistribution {
     public double probability(int x) {
         if (x < 0 || x > numberOfTrials) {
             return 0;
-        } else if (x == 0) {
+        }
+        // Bimodal distribution: return the same value for both modes
+        final int m = upperMode;
+        if (m > 0 && (x == m || x == m - 1)) {
+            return computeProbability(evaluatedMode);
+        }
+        return computeProbability(x);
+    }
+
+    /**
+     * Compute the probability mass function for {@code x} in the support.
+     *
+     * @param x Value.
+     * @return P(X = x)
+     */
+    private double computeProbability(int x) {
+        if (x == 0) {
             return pmf0;
         } else if (x == numberOfTrials) {
             return pmfn;
@@ -130,6 +164,21 @@ public final class BinomialDistribution extends AbstractDiscreteDistribution {
         } else if (x < 0 || x > numberOfTrials) {
             return Double.NEGATIVE_INFINITY;
         }
+        // Bimodal distribution: return the same value for both modes
+        final int m = upperMode;
+        if (m > 0 && (x == m || x == m - 1)) {
+            return computeLogProbability(evaluatedMode);
+        }
+        return computeLogProbability(x);
+    }
+
+    /**
+     * Compute the log of the probability mass function for {@code x} in the support.
+     *
+     * @param x Value.
+     * @return log(P(X = x))
+     */
+    private double computeLogProbability(int x) {
         // Special cases for x=0, x=n
         // are handled in the saddle point expansion
         return SaddlePointExpansionUtils.logBinomialProbability(x,

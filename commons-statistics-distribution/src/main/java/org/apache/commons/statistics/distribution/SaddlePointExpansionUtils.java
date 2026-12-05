@@ -127,6 +127,15 @@ final class SaddlePointExpansionUtils {
      * Compute the logarithm of the PMF for a binomial distribution
      * using the saddle point expansion.
      *
+     * <p>The special cases {@code x = 0} and {@code x = n} are mirror images
+     * in {@code p} and {@code q}. This supports exact symmetry when the arguments
+     * are reflected: {@code f(x; n, p, q) = f(n - x; n, q, p)}.
+     *
+     * <p>Note: A bimodal distribution is not detected. The two modes may not compute
+     * the same value. The caller is responsible for equality at the modes if required.
+     * Detection of a bimodal distribution using {@code (n + 1) * p} and evaluation of one
+     * mode is not symmetric when the arguments are reflected.
+     *
      * @param x Value at which the probability is evaluated.
      * @param n Number of trials.
      * @param p Probability of success.
@@ -153,25 +162,6 @@ final class SaddlePointExpansionUtils {
         }
 
         // 0 < x < n
-        // Edge case: Handle a bimodal distribution.
-        // The mode is ceil((n+1)*p) - 1 or floor((n+1)*p). When
-        // (n+1)*p is an integer the distribution has two modes.
-        // Test if the upper mode = x and compute for lower mode x-1.
-        // This cannot decrement x and continue as it may create 0.
-        // This does not catch an upper mode = n as it will have
-        // been handled above. So also check if the mode is n and x
-        // is the lower mode. Note if p=0 this cannot match x as
-        // it is non-zero; if p=1 it cannot match n. So this
-        // is bimodal only when p in (0, 1).
-        final double mode = (n + 1.0) * p;
-        if (mode == x || mode == n && n == x + 1) {
-            // Call again as the entry handles special cases.
-            // The result is an upper mode is evaluated as a lower mode;
-            // or if the upper mode is n, the lower mode is evaluated as
-            // an upper mode.
-            return logBinomialProbability(mode == x ? x - 1 : n, n, p, q);
-        }
-
         // Sum terms in magnitude order. All are positive.
         // This will respect symmetry in the binomial distribution.
         // Larger n has a smaller Stirling error.

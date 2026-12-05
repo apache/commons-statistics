@@ -22,15 +22,13 @@ import org.apache.commons.statistics.distribution.HypergeometricDistribution;
  * Provide a wrapper around the {@link HypergeometricDistribution} that caches
  * all probability mass values.
  *
- * <p>This class extracts the logic from the HypergeometricDistribution implementation
- * used for the cumulative probability functions. It allows fast computation of
- * the CDF and SF for the entire supported domain.
+ * <p>It allows fast computation of the CDF and SF for the entire supported domain.
+ * The CDF and SF are each summed from the corresponding end of the support. This
+ * ensures a reflected distribution computes the same values for reflected arguments.
  *
  * @since 1.1
  */
 class Hypergeom {
-    /** 1/2. */
-    private static final double HALF = 0.5;
     /** The lower bound of the support (inclusive). */
     private final int lowerBound;
     /** The upper bound of the support (inclusive). */
@@ -39,13 +37,12 @@ class Hypergeom {
      * lower bound may be above x=0. This allows x to be used as an index without offsetting
      * using the lower bound. */
     private final double[] prob;
-    /** Cached midpoint, m, of the CDF/SF. This is not the true median. It is the value where
-     * the CDF is closest to 0.5; as such the CDF(m) may be below 0.5 if the next value
-     * CDF(m+1) is further from 0.5. Used for the cumulative probability functions. */
-    private final int m;
-    /** Cached CDF of the midpoint.
-     * Used for the cumulative probability functions. */
-    private final double midCDF;
+    /** Cached cumulative probability values: {@code P(X <= x)}. Values are summed
+     * from the lower bound. Indexed as {@link #prob}. */
+    private final double[] cdfValues;
+    /** Cached survival probability values: {@code P(X > x)}. Values are summed
+     * from the upper bound. Indexed as {@link #prob}. */
+    private final double[] sfValues;
     /** Lower mode. */
     private final int m1;
     /** Upper mode. */
@@ -74,32 +71,56 @@ class Hypergeom {
             prob[x] = dist.probability(x);
         }
 
-        // Compute mid-point for CDF/SF computation
-        // Find the closest sum(PDF) to 0.5.
-        int x = lowerBound;
-        double p0 = 0;
-        double p1 = prob[x];
-        // No check of the upper bound required here as the CDF should sum to 1 and 0.5
-        // is exceeded before a bounds error.
-        while (p1 < HALF) {
-            x++;
-            p0 = p1;
-            p1 += prob[x];
+        // Cumulative probability values.
+        // Each tail is summed directly from the end of the support. The complement
+        // (1 - sum of the other tail) is not used. A tail sum is the same as the
+        // corresponding tail sum of a reflected distribution (e.g. the CDF at x
+        // and the SF at n - x - 1 when K -> N - K) as the summation order of the
+        // (equal) probability values is the same.
+        cdfValues = new double[upperBound + 1];
+        sfValues = new double[upperBound + 1];
+        double sum = 0;
+        for (int x = lowerBound; x <= upperBound; x++) {
+            sum += prob[x];
+            cdfValues[x] = sum;
         }
-        // p1 >= 0.5 > p0
-        // Pick closet
-        if (p1 - HALF >= HALF - p0) {
-            x--;
-            p1 = p0;
+        sum = 0;
+        for (int x = upperBound; x >= lowerBound; x--) {
+            sfValues[x] = sum;
+            sum += prob[x];
         }
-        m = x;
-        midCDF = p1;
 
-        // Compute the mode (lower != upper in the case where v is integer).
+        // Compute the mode (lower != upper in the case where the distribution is bimodal).
         // This value is used by the UnconditionedExactTest and is cached here for convenience.
-        final double v = ((double) numberOfSuccesses + 1) * ((double) sampleSize + 1) / (populationSize + 2.0);
-        m1 = (int) Math.ceil(v) - 1;
-        m2 = (int) Math.floor(v);
+        m2 = getUpperMode(populationSize, numberOfSuccesses, sampleSize);
+        m1 = isBimodal(populationSize, numberOfSuccesses, sampleSize) ? m2 - 1 : m2;
+    }
+
+    /**
+     * Gets the upper mode of the hypergeometric distribution: {@code floor(v)} with
+     * {@code v = (K + 1) * (n + 1) / (N + 2)}. This uses exact integer arithmetic.
+     *
+     * @param populationSize Population size (N).
+     * @param numberOfSuccesses Number of successes in the population (K).
+     * @param sampleSize Sample size (n).
+     * @return the upper mode
+     */
+    static int getUpperMode(int populationSize, int numberOfSuccesses, int sampleSize) {
+        return (int) ((((long) numberOfSuccesses + 1) * ((long) sampleSize + 1)) / ((long) populationSize + 2));
+    }
+
+    /**
+     * Test if the hypergeometric distribution is bimodal: {@code v = (K + 1) * (n + 1) / (N + 2)}
+     * is an integer. The modes are {@code v - 1} and {@code v}. This uses exact integer
+     * arithmetic and matches the detection in {@link HypergeometricDistribution}.
+     *
+     * @param populationSize Population size (N).
+     * @param numberOfSuccesses Number of successes in the population (K).
+     * @param sampleSize Sample size (n).
+     * @return true if bimodal
+     */
+    static boolean isBimodal(int populationSize, int numberOfSuccesses, int sampleSize) {
+        return (((long) numberOfSuccesses + 1) * ((long) sampleSize + 1)) % ((long) populationSize + 2) == 0;
     }
 
     /**
@@ -161,13 +182,7 @@ class Hypergeom {
         } else if (x >= upperBound) {
             return 1.0;
         }
-        if (x < m) {
-            return innerCumulativeProbability(lowerBound, x);
-        } else if (x > m) {
-            return 1 - innerCumulativeProbability(upperBound, x + 1);
-        }
-        // cdf(x)
-        return midCDF;
+        return cdfValues[x];
     }
 
     /**
@@ -183,43 +198,6 @@ class Hypergeom {
         } else if (x >= upperBound) {
             return 0.0;
         }
-        if (x < m) {
-            return 1 - innerCumulativeProbability(lowerBound, x);
-        } else if (x > m) {
-            return innerCumulativeProbability(upperBound, x + 1);
-        }
-        // 1 - cdf(x)
-        return 1 - midCDF;
-    }
-
-    /**
-     * For this distribution, {@code X}, this method returns
-     * {@code P(x0 <= X <= x1)}.
-     * This probability is computed by summing the point probabilities for the
-     * values {@code x0, x0 + dx, x0 + 2 * dx, ..., x1}; the direction {@code dx} is determined
-     * using a comparison of the input bounds.
-     * This should be called by using {@code x0} as the domain limit and {@code x1}
-     * as the internal value. This will result in a sum of increasingly larger magnitudes.
-     *
-     * @param x0 Inclusive domain bound.
-     * @param x1 Inclusive internal bound.
-     * @return {@code P(x0 <= X <= x1)}.
-     */
-    private double innerCumulativeProbability(int x0, int x1) {
-        // Assume the range is within the domain.
-        int x = x0;
-        double ret = prob[x];
-        if (x0 < x1) {
-            while (x != x1) {
-                x++;
-                ret += prob[x];
-            }
-        } else {
-            while (x != x1) {
-                x--;
-                ret += prob[x];
-            }
-        }
-        return ret;
+        return sfValues[x];
     }
 }

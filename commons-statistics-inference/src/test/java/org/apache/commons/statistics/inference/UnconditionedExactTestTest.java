@@ -246,6 +246,32 @@ class UnconditionedExactTestTest {
     }
 
     /**
+     * Test Boschloo's test computes the same result for a table with the rows swapped.
+     * The inference test enumerates all tables with the same column sums. A table and its row swap
+     * must compute the same Fisher p-value statistic otherwise one may not be identified as
+     * more extreme than the observed table. This can change the p-value by a large amount.
+     * See STATISTICS-104.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "0, 2, 1, 0",
+        "0, 3, 1, 0",
+        "0, 3, 1, 1",
+        "0, 4, 1, 1",
+    })
+    void testBoschlooRowSwapSymmetry(int a, int b, int c, int d) {
+        final int[][] table = {{a, b}, {c, d}};
+        final int[][] rows = {{c, d}, {a, b}};
+        final int[][] cols = {{b, a}, {d, c}};
+        final UnconditionedExactTest test = UnconditionedExactTest.withDefaults()
+            .with(UnconditionedExactTest.Method.BOSCHLOO);
+        final double s = test.statistic(table);
+        Assertions.assertEquals(s, test.statistic(rows), "statistic: swap rows");
+        Assertions.assertEquals(s, test.statistic(cols), "statistic: swap columns");
+        Assertions.assertEquals(test.test(table).getPValue(), test.test(rows).getPValue(), "p-value: swap rows");
+    }
+
+    /**
      * Test the unconditioned exact test.
      *
      * <p>Note that this test involves an optional optimization to find the nuisance
