@@ -50,10 +50,23 @@ class HypergeomTest {
         Assertions.assertEquals(d1.cumulativeProbability(hi + 1), d2.cdf(hi + 1), "cdf(hi + 1)");
         Assertions.assertEquals(d1.survivalProbability(lo - 1), d2.sf(lo - 1), "sf(lo - 1)");
         Assertions.assertEquals(d1.survivalProbability(hi + 1), d2.sf(hi + 1), "sf(hi + 1)");
+        // The cumulative probabilities are direct sums of the PMF from each end of the support.
+        // This differs from the summation in the distribution which uses the complement
+        // for part of the support.
+        double cdf = 0;
         for (int x = lo; x <= hi; x++) {
             Assertions.assertEquals(d1.probability(x), d2.pmf(x), "pmf");
-            Assertions.assertEquals(d1.cumulativeProbability(x), d2.cdf(x), "cdf");
-            Assertions.assertEquals(d1.survivalProbability(x), d2.sf(x), "sf");
+            cdf += d1.probability(x);
+            if (x < hi) {
+                Assertions.assertEquals(cdf, d2.cdf(x), "cdf");
+            }
+            TestUtils.assertRelativelyEquals(d1.cumulativeProbability(x), d2.cdf(x), 1e-15, "cdf vs distribution");
+            TestUtils.assertRelativelyEquals(d1.survivalProbability(x), d2.sf(x), 1e-15, "sf vs distribution");
+        }
+        double sf = 0;
+        for (int x = hi; x >= lo; x--) {
+            Assertions.assertEquals(sf, d2.sf(x), "sf");
+            sf += d1.probability(x);
         }
         // Test the mode is the highest pmf
         double p = d2.pmf(lo);

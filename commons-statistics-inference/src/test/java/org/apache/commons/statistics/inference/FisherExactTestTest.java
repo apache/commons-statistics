@@ -241,4 +241,42 @@ class FisherExactTestTest {
             Arguments.of(2, 8, 13, 7, 502.0 / 10005)
         );
     }
+
+    /**
+     * Test the p-value is the same for a reflected table: swap the rows, swap the columns,
+     * or transpose. A one-sided alternative is reversed by swapping the rows or columns.
+     * Requires the reflected hypergeometric distribution to compute the same probabilities,
+     * and each tail to be summed in the same order. See STATISTICS-104.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "0, 1, 2, 0",
+        "0, 1, 3, 0",
+        // K and n are the same distance from N/2
+        "3, 3, 1, 3",
+        // STATISTICS-104 cases
+        "7, 12, 8, 3",
+        "2, 8, 13, 7",
+    })
+    void testReflectionSymmetry(int a, int b, int c, int d) {
+        final int[][] table = {{a, b}, {c, d}};
+        final int[][] rows = {{c, d}, {a, b}};
+        final int[][] cols = {{b, a}, {d, c}};
+        final int[][] transpose = {{a, c}, {b, d}};
+        final FisherExactTest two = FisherExactTest.withDefaults();
+        final FisherExactTest less = two.with(AlternativeHypothesis.LESS_THAN);
+        final FisherExactTest greater = two.with(AlternativeHypothesis.GREATER_THAN);
+        final double p = two.test(table).getPValue();
+        Assertions.assertEquals(p, two.test(rows).getPValue(), "two-sided: swap rows");
+        Assertions.assertEquals(p, two.test(cols).getPValue(), "two-sided: swap columns");
+        Assertions.assertEquals(p, two.test(transpose).getPValue(), "two-sided: transpose");
+        final double pl = less.test(table).getPValue();
+        final double pg = greater.test(table).getPValue();
+        Assertions.assertEquals(pl, greater.test(rows).getPValue(), "less: swap rows");
+        Assertions.assertEquals(pl, greater.test(cols).getPValue(), "less: swap columns");
+        Assertions.assertEquals(pl, less.test(transpose).getPValue(), "less: transpose");
+        Assertions.assertEquals(pg, less.test(rows).getPValue(), "greater: swap rows");
+        Assertions.assertEquals(pg, less.test(cols).getPValue(), "greater: swap columns");
+        Assertions.assertEquals(pg, greater.test(transpose).getPValue(), "greater: transpose");
+    }
 }

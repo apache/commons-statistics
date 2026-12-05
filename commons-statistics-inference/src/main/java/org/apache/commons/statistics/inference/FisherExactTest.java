@@ -161,15 +161,53 @@ public final class FisherExactTest {
 
         // Note: The distribution validates the population size is > 0
         final HypergeometricDistribution distribution = HypergeometricDistribution.of(nn, k, n);
+        // Note: The cumulative probabilities are computed by a direct sum of the probability
+        // mass function from each end of the support. This is the same summation as used
+        // by the UnconditionedExactTest to compute Fisher's p-value for Boschloo's test.
+        // The p-value is unchanged when the table is reflected (e.g. swapping the rows).
         final double p;
         if (alternative == AlternativeHypothesis.GREATER_THAN) {
-            p = distribution.survivalProbability(a - 1);
+            // sf(a - 1)
+            p = a <= distribution.getSupportLowerBound() ? 1 : upperSum(distribution, a);
         } else if (alternative == AlternativeHypothesis.LESS_THAN) {
-            p = distribution.cumulativeProbability(a);
+            // cdf(a)
+            p = a >= distribution.getSupportUpperBound() ? 1 : lowerSum(distribution, a);
         } else {
             p = twoSidedTest(a, distribution);
         }
         return new BaseSignificanceResult(statistic, p);
+    }
+
+    /**
+     * Compute the sum of the probability mass function from the lower bound of the support
+     * to {@code x} (inclusive): {@code P(X <= x)}. Values are summed in ascending order.
+     *
+     * @param distribution Hypergeometric distribution.
+     * @param x Upper limit (inclusive).
+     * @return the sum
+     */
+    private static double lowerSum(HypergeometricDistribution distribution, int x) {
+        double sum = 0;
+        for (int i = distribution.getSupportLowerBound(); i <= x; i++) {
+            sum += distribution.probability(i);
+        }
+        return sum;
+    }
+
+    /**
+     * Compute the sum of the probability mass function from the upper bound of the support
+     * to {@code x} (inclusive): {@code P(X >= x)}. Values are summed in descending order.
+     *
+     * @param distribution Hypergeometric distribution.
+     * @param x Lower limit (inclusive).
+     * @return the sum
+     */
+    private static double upperSum(HypergeometricDistribution distribution, int x) {
+        double sum = 0;
+        for (int i = distribution.getSupportUpperBound(); i >= x; i--) {
+            sum += distribution.probability(i);
+        }
+        return sum;
     }
 
     /**
@@ -182,46 +220,60 @@ public final class FisherExactTest {
      */
     private static double twoSidedTest(int k, HypergeometricDistribution distribution) {
         // Find all i where Pr(X = i) <= Pr(X = k) and sum them.
-        // Exploit the known unimodal distribution to increase the
-        // search speed. Note the search depends only on magnitude differences.
-        // The current HypergeometricDistribution is faster using log probability
-        // as it omits a call to Math.exp.
+        // Exploit the known unimodal distribution: the values are two tails of the
+        // distribution. Each tail is summed from the end of the support. The tail containing
+        // k is summed up to k. The other tail is summed until Pr(X = i) > Pr(X = k).
+        // This uses the same summation and comparison of probabilities as the
+        // UnconditionedExactTest to compute Fisher's p-value for Boschloo's test.
 
-        // Note: This does not search <= pK with a relative tolerance (t): log(pk) + log1p(t)
-        // On small table sizes equal values occur at the mode of a bimodal
-        // hypergeometric distribution, or where the entire distribution is symmetric:
-        // N/2 = k (or n by parameter symmetry). The underlying hypergeometric distribution
-        // implementation handles either case of known symmetry.
-        // The special case at the mode returns 1.
+        // Note: This does not search <= pK with a relative tolerance.
+        // Values that are mathematically equal are computed as exactly equal:
+        // - Within the distribution equal values occur at the two modes of a bimodal
+        //   distribution, and when the distribution is symmetric: N = 2K (or N = 2n by
+        //   parameter symmetry). The hypergeometric distribution computes equal values
+        //   for both cases. The special case at the mode returns 1.
+        // - A reflected table (swap the rows, swap the columns, or transpose) has the
+        //   same p-value. The reflected distribution computes the same probabilities
+        //   and each tail is summed in the same order from the end of the support.
 
         // Use the mode as the point of largest probability.
-        // The lower or upper mode is important for the search below.
         final int nn = distribution.getPopulationSize();
         final int kk = distribution.getNumberOfSuccesses();
         final int n = distribution.getSampleSize();
-        final double v = ((double) n + 1) * ((double) kk + 1) / (nn + 2.0);
-        final int m1 = (int) Math.ceil(v) - 1;
-        final int m2 = (int) Math.floor(v);
+        // The mode is ceil(v) - 1 or floor(v) with v = (K + 1) * (n + 1) / (N + 2).
+        // Use exact integer arithmetic to match the bimodal detection in the distribution.
+        final int m2 = Hypergeom.getUpperMode(nn, kk, n);
+        final int m1 = Hypergeom.isBimodal(nn, kk, n) ? m2 - 1 : m2;
         if (k < m1) {
-            final double pk = distribution.logProbability(k);
+            final double pk = distribution.probability(k);
             // Lower half = cdf(k)
-            // Find upper half. As k < lower mode i should never
-            // reach the lower mode based on the probability alone.
-            // Bracket with the upper mode.
-            final int i = Searches.searchDescending(m2, distribution.getSupportUpperBound(), pk,
-                distribution::logProbability);
-            return distribution.cumulativeProbability(k) +
-                   distribution.survivalProbability(i - 1);
+            // Upper half: sum from the upper bound while p(i) <= p(k).
+            // As k < lower mode i should never reach the upper mode based on the
+            // probability alone. Bracket with the upper mode.
+            double upper = 0;
+            for (int i = distribution.getSupportUpperBound(); i >= m2; i--) {
+                final double pi = distribution.probability(i);
+                if (pi > pk) {
+                    break;
+                }
+                upper += pi;
+            }
+            return lowerSum(distribution, k) + upper;
         } else if (k > m2) {
-            final double pk = distribution.logProbability(k);
+            final double pk = distribution.probability(k);
             // Upper half = sf(k - 1)
-            // Find lower half. As k > upper mode i should never
-            // reach the upper mode based on the probability alone.
-            // Bracket with the lower mode.
-            final int i = Searches.searchAscending(distribution.getSupportLowerBound(), m1, pk,
-                distribution::logProbability);
-            return distribution.cumulativeProbability(i) +
-                   distribution.survivalProbability(k - 1);
+            // Lower half: sum from the lower bound while p(i) <= p(k).
+            // As k > upper mode i should never reach the lower mode based on the
+            // probability alone. Bracket with the lower mode.
+            double lower = 0;
+            for (int i = distribution.getSupportLowerBound(); i <= m1; i++) {
+                final double pi = distribution.probability(i);
+                if (pi > pk) {
+                    break;
+                }
+                lower += pi;
+            }
+            return lower + upperSum(distribution, k);
         }
         // k == mode : all p(i) are equal or lower
         return 1.0;

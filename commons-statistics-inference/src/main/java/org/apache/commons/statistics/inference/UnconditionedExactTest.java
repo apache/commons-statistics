@@ -915,16 +915,22 @@ public final class UnconditionedExactTest {
      * @return p-value
      */
     private static double statisticBoschlooTwoSided(Hypergeom distribution, int k) {
-        // two-sided: Find all i where Pr(X = i) <= Pr(X = k) and sum them.
-        // Logic is the same as FisherExactTest but using the probability (PMF), which
-        // is cached, rather than the logProbability.
+        // Find all i where Pr(X = i) <= Pr(X = k) and sum them.
+        // The result is the same as FisherExactTest. The unimodal distribution
+        // is summed in each tail from the end of the support. The tail containing
+        // k is summed up to k. The other tail is summed until Pr(X = i) > Pr(X = k).
+        // The point i is found using binary search within the cached PMF values.
 
         // Note: This does not search <= pK with a relative tolerance (t): pk * (1+t)
-        // On small table sizes equal values occur at the mode of a bimodal
-        // hypergeometric distribution, or where the entire distribution is symmetric:
-        // N/2 = k (or n by parameter symmetry). The underlying hypergeometric distribution
-        // implementation handles either case of known symmetry.
-        // The special case at the mode returns 1.
+        // Values that are mathematically equal are computed as exactly equal:
+        // - Within the distribution equal values occur at the two modes of a bimodal
+        //   distribution, and when the distribution is symmetric: N = 2K (or N = 2n by
+        //   parameter symmetry). The hypergeometric distribution computes equal values
+        //   for both cases. The special case at the mode returns 1.
+        // - Boschloo's test compares the p-value of all tables with the same column sums.
+        //   A table and its row swap (K -> N - K) have the same p-value. The reflected
+        //   distribution computes the same probabilities and the cached tail sums are
+        //   summed in the same order from the end of the support.
         final double pk = distribution.pmf(k);
 
         final int m1 = distribution.getLowerMode();

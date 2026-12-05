@@ -295,6 +295,10 @@ class HypergeometricDistributionTest extends BaseDiscreteDistributionTest {
         "30, 20, 14",
         "30, 10, 18",
         "30, 20, 18",
+        // K and n are the same distance from N/2 (K + n = N)
+        "10, 6, 4",
+        "21, 6, 15",
+        "26, 14, 12",
     })
     void testParameterSymmetry(int nn, int k, int n) {
         final HypergeometricDistribution dist1 = HypergeometricDistribution.of(nn, k, n);
@@ -305,6 +309,47 @@ class HypergeometricDistributionTest extends BaseDiscreteDistributionTest {
         Assertions.assertEquals(hi, dist2.getSupportUpperBound());
         for (int i = lo; i <= hi; i++) {
             Assertions.assertEquals(dist1.logProbability(i), dist2.logProbability(i));
+        }
+    }
+
+    /**
+     * Test reflection symmetry in the hypergeometric distribution:
+     * <pre>
+     * f(k; N, K, n) = f(n - k; N, N - K, n)
+     * f(k; N, K, n) = f(K - k; N, K, N - n)
+     * </pre>
+     *
+     * <p>For a 2x2 contingency table {@code {{a, b}, {c, d}}} with {@code N = a + b + c + d},
+     * {@code K = a + b}, {@code n = a + c} and {@code k = a} this is swapping the rows, or
+     * swapping the columns, of the table.
+     *
+     * <p>Inexact paired values using reflected 2x2 contingency tables created a bug in
+     * the UnconditionedExactTest in the inference module. The inference test enumerates all tables
+     * with fixed column sums; this includes the table with swapped rows. See STATISTICS-104.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "19, 3, 1",
+        "46, 6, 1",
+        "16, 2, 15",
+        "39, 25, 1",
+        // Bimodal
+        "7, 2, 2",
+        "10, 2, 3",
+        // STATISTICS-104 case
+        "30, 10, 14",
+    })
+    void testReflectionSymmetry(int nn, int k, int n) {
+        final HypergeometricDistribution dist = HypergeometricDistribution.of(nn, k, n);
+        final HypergeometricDistribution rows = HypergeometricDistribution.of(nn, nn - k, n);
+        final HypergeometricDistribution cols = HypergeometricDistribution.of(nn, k, nn - n);
+        final int lo = dist.getSupportLowerBound();
+        final int hi = dist.getSupportUpperBound();
+        for (int i = lo; i <= hi; i++) {
+            final double p = dist.logProbability(i);
+            final int x = i;
+            Assertions.assertEquals(p, rows.logProbability(n - i), () -> "swap rows: " + x);
+            Assertions.assertEquals(p, cols.logProbability(k - i), () -> "swap columns: " + x);
         }
     }
 
