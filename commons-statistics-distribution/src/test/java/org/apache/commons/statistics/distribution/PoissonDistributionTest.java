@@ -147,4 +147,22 @@ class PoissonDistributionTest extends BaseDiscreteDistributionTest {
             .samples(50)
             .forEach(i -> Assertions.assertTrue(i >= 0, () -> "Bad sample: " + i));
     }
+
+    /**
+     * Test the accuracy of the log probability. The expected values were computed using
+     * mpmath with the mean as the exact value of the double. These cases have a deviance
+     * part {@code x log(x / mean) + mean - x} close to the threshold for the series
+     * expansion used in the original saddle point algorithm. The direct formula has
+     * cancellation that created errors above 50 ULP.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "857190.812582959, 699026, -15590.30391660123323204463",
+        "29213.22543615581, 36404, -826.3552119489312326519217",
+        "45269.3192188694, 36237, -973.985240814654128321402",
+    })
+    void testLogProbabilityAccuracy(double mean, int x, double expected) {
+        final PoissonDistribution dist = PoissonDistribution.of(mean);
+        TestUtils.assertEquals(expected, dist.logProbability(x), DoubleTolerances.ulps(2));
+    }
 }
