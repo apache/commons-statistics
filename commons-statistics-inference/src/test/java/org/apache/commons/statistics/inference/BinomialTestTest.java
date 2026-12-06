@@ -26,6 +26,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Test cases for {@link BinomialTest}.
@@ -314,7 +315,37 @@ class BinomialTestTest {
                 BinomialDistribution.of(19, 0.5).cumulativeProbability(5) +
                 BinomialDistribution.of(19, 0.5).survivalProbability(19 - 6)),
             // A case at the mode of a non-symmetric distribution
-            Arguments.of(11, 9, 0.75, 1.0)
+            Arguments.of(11, 9, 0.75, 1.0),
+            // Cases at the mode where (n+1)*p rounds to an integer (bimodal) but
+            // (n+1)*(1-p) does not. The reflected distribution must also be bimodal.
+            Arguments.of(4, 3, 0.8, 1.0),
+            Arguments.of(4, 1, 0.19999999999999996, 1.0),
+            Arguments.of(124, 66, 0.536, 1.0),
+            Arguments.of(124, 58, 0.46399999999999997, 1.0)
         );
+    }
+
+    /**
+     * Test the two-sided p-value is the same when the distribution is reflected:
+     * {@code p(k; n, p) = p(n - k; n, 1 - p)}. The reflection is exact when {@code 1 - p}
+     * is exact, i.e. {@code p >= 0.5}. The test includes cases where the rounded value
+     * of {@code (n+1)*p} is an integer (bimodal distribution) but {@code (n+1)*(1-p)} is
+     * not, e.g. {@code n = 4, p = 0.8}.
+     *
+     * @param p Probability of success
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {0.536, 0.6, 0.75, 0.8, 0.9, 0.95})
+    void testTwoSidedPValueReflectionSymmetry(double p) {
+        final double q = 1 - p;
+        Assertions.assertEquals(1 - q, p, "1 - p is not exact");
+        final BinomialTest test = BinomialTest.withDefaults().with(AlternativeHypothesis.TWO_SIDED);
+        for (final int n : new int[] {1, 2, 3, 4, 9, 10, 11, 19, 20, 99, 124, 249, 1000}) {
+            for (int k = 0; k <= n; k++) {
+                final int x = k;
+                Assertions.assertEquals(test.test(n, k, p).getPValue(), test.test(n, n - k, q).getPValue(),
+                    () -> "p-value " + n + " " + x);
+            }
+        }
     }
 }

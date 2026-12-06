@@ -53,6 +53,16 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="update" due-to="Alex Herbert" issue="STATISTICS-105">
+        "distribution": Improve the accuracy and speed of the saddle point expansion used
+        to compute the probability mass function of the binomial, Poisson and
+        hypergeometric distributions.
+      </action>
+      <action dev="aherbert" type="fix" due-to="Alex Herbert" issue="STATISTICS-105">
+        "BinomialDistribution/BinomialTest": Detect a bimodal distribution consistently
+        for the reflected distribution with probability of success 1 - p. This affects
+        the two-sided binomial test p-value at the modes.
+      </action>
       <action dev="aherbert" type="fix" due-to="Alex Herbert, Eran Shaham" issue="STATISTICS-104">
         "distribution/inference": Ensure values that are equal by symmetry are computed
         as exactly equal for inference comparisons. Rounding errors in these values caused

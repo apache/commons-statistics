@@ -73,6 +73,11 @@
     <Method name="&lt;init&gt;"/>
     <Bug pattern="FE_FLOATING_POINT_EQUALITY" />
   </Match>
+  <Match>
+    <Class name="org.apache.commons.statistics.inference.BinomialTest" />
+    <Method name="twoSidedBinomialTest"/>
+    <Bug pattern="FE_FLOATING_POINT_EQUALITY" />
+  </Match>
 
   <!-- Intentional use of floating-point loop counters -->
   <Match>

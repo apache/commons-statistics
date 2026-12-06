@@ -18,6 +18,7 @@ package org.apache.commons.statistics.distribution;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import org.apache.commons.numbers.core.DD;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -157,7 +158,13 @@ class BinomialDistributionTest extends BaseDiscreteDistributionTest {
     void testX0(double p) {
         for (final int n : new int[] {0, 1, 10}) {
             final BinomialDistribution dist = BinomialDistribution.of(n, p);
-            final double expected = SaddlePointExpansionUtils.logBinomialProbability(0, n, p, 1 - p);
+            // The distribution uses the exact means n * p and n * (1 - p)
+            final DD m1 = DD.ofProduct(n, p);
+            final DD m2 = DD.of(n).subtract(m1);
+            final double r1 = m1.hi() == 0 ? 0 : m1.lo() / m1.hi();
+            final double r2 = m2.hi() == 0 ? 0 : m2.lo() / m2.hi();
+            final double expected = SaddlePointExpansionUtils.logBinomialProbability(0, n, p,
+                r1, m2.hi(), r2);
             Assertions.assertEquals(expected, dist.logProbability(0));
         }
     }
@@ -397,5 +404,123 @@ class BinomialDistributionTest extends BaseDiscreteDistributionTest {
         // The test case has been updated to use 2^-48 relative eps (5 bits) ~ 4e-15.
         TestUtils.assertEquals(expected, 1.377810000000004E-4, DoubleTolerances.ulps(17));
         TestUtils.assertEquals(expected, 1.377809999999999E-4, DoubleTolerances.ulps(1));
+    }
+
+    /**
+     * The deviance part of the saddle point expansion uses a series expansion over a wider
+     * range than the original algorithm (|v| < 0.5; was |v| < 0.1). This avoids
+     * cancellation in the direct formula close to the original threshold. One test case
+     * resource file failed at the existing accuracy. The R reference value is less accurate
+     * than the new result. This documents the change of tolerance around the failing value.
+     */
+    @Test
+    void testDeviancePartSeriesPMF() {
+        final BinomialDistribution dist = BinomialDistribution.of(10, 0.7);
+        // R value from the reference file:
+        // 1.4467005000000031888e-03
+        // This was also the result before the series range was widened.
+        final double pj = dist.probability(2);
+        // The exact result is:
+        // new BigDecimal(0.7).pow(2).multiply(new BigDecimal(1 - 0.7).pow(8)).multiply(new BigDecimal(45)).doubleValue()
+        final double expected = 0.0014467005000000015;
+        // The current result is -4 ULP from the exact result rounded to double.
+        TestUtils.assertEquals(expected, pj, DoubleTolerances.ulps(4));
+        // The R value is +8 ULP from the exact result rounded to double.
+        // The test case has been updated to use 2e-15 relative eps.
+        TestUtils.assertEquals(expected, 1.4467005000000031888e-03, DoubleTolerances.ulps(8));
+    }
+
+    /**
+     * Test the accuracy of the log probability. The expected values were computed using
+     * mpmath with the probability of success as the exact value of the double and the
+     * probability of failure as exactly {@code 1 - p}.
+     *
+     * <ul>
+     * <li>Cases with a deviance part close to the threshold for the series expansion used in
+     * the original saddle point algorithm. The direct formula has cancellation.
+     * <li>Cases with large n and a probability of success that is not exact in binary.
+     * Rounding of the mean {@code n * p} and of {@code q = 1 - p} created errors above
+     * 100 ULP. The mean is computed exactly.
+     * <li>Cases with {@code x = 0} where {@code n log(q)} has error from the rounding of
+     * {@code q = 1 - p}. This is computed using {@code log1p(-p)}.
+     * </ul>
+     */
+    @ParameterizedTest
+    @CsvSource({
+        // Deviance part
+        "6646, 0.25, 2036, -58.33047014411919153497143",
+        "11535, 0.25, 3531, -97.40137177301006360269305",
+        "11419, 0.125, 1817, -61.18966277954653395606374",
+        // Large n
+        "902419, 0.3, 269234, -12.87054346499028003726192",
+        "975394, 0.3, 294197, -13.11371508699765036102812",
+        "951114, 0.3, 286865, -12.88303589588367207291179",
+        // x = 0
+        "70, 0.1075055785799684, 0, -7.961451110035215795605079",
+        "21, 0.15688731020805718, 0, -3.583747709183267851756477",
+        "25687, 0.125876001797863, 0, -3455.750173221053981021799",
+    })
+    void testLogProbabilityAccuracy(int n, double p, int x, double expected) {
+        final BinomialDistribution dist = BinomialDistribution.of(n, p);
+        TestUtils.assertEquals(expected, dist.logProbability(x), DoubleTolerances.ulps(2));
+    }
+
+    /**
+     * Test the accuracy of the probability at {@code x = 0} when the result is small.
+     * The probability {@code (1 - p)^n} is computed using a power function with
+     * {@code 1 - p} split into an exact sum of two doubles. Evaluation using
+     * {@code exp(n * log1p(-p))} has an error that grows with the magnitude of the
+     * logarithm (up to hundreds of ULP).
+     *
+     * @param n Number of trials
+     * @param p Probability of success
+     * @param expected Expected probability at x=0
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "3851, 0.12512952184930107, 2.66334133952538538876405e-224",
+        "7195, 0.0908919291615868, 1.732281608927582502666642e-298",
+        "48515, 0.010700983989496015, 2.076843084526713695936468e-227",
+        "70000, 0.01, 2.90818365008691156621414e-306",
+    })
+    void testProbabilityX0Accuracy(int n, double p, double expected) {
+        final BinomialDistribution dist = BinomialDistribution.of(n, p);
+        TestUtils.assertEquals(expected, dist.probability(0), DoubleTolerances.ulps(1));
+    }
+
+    /**
+     * Test symmetry when the distribution is reflected: {@code f(x; n, p) = f(n - x; n, 1 - p)}.
+     * The reflection is exact when {@code 1 - p} is exact, i.e. {@code p >= 0.5}.
+     * The case {@code p = 0.5} is a symmetric distribution (see {@link #testSymmetry(int)}).
+     *
+     * <p>Values are tested from {@code x = 0} to the midpoint {@code n / 2} in both
+     * directions. This includes the special cases {@code x = 0} and {@code x = n}, and
+     * a bimodal distribution for {@code p = 0.75} when {@code (n + 1) / 4} is an integer.
+     *
+     * @param p Probability of success
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {0.6, 0.75, 0.8771737740801754, 0.9, 0.95, 0.999, 0.9999990463256836})
+    void testReflectionSymmetry(double p) {
+        final double q = 1 - p;
+        Assertions.assertEquals(1 - q, p, "1 - p is not exact");
+        for (final int n : new int[] {1, 2, 3, 10, 11, 12, 13, 19, 21, 30, 31, 46, 100, 101,
+                                      1000, 12345, 1000000}) {
+            final BinomialDistribution d1 = BinomialDistribution.of(n, p);
+            final BinomialDistribution d2 = BinomialDistribution.of(n, q);
+            // All values for small n; otherwise approximately 100 values
+            final int step = Math.max(1, n / 200);
+            for (int x = 0; x <= n / 2; x += step) {
+                final int k = x;
+                Assertions.assertEquals(d1.logProbability(k), d2.logProbability(n - k),
+                    () -> "logProbability " + n + " " + k);
+                Assertions.assertEquals(d1.logProbability(n - k), d2.logProbability(k),
+                    () -> "logProbability " + n + " " + (n - k));
+                Assertions.assertEquals(d1.probability(k), d2.probability(n - k),
+                    () -> "probability " + n + " " + k);
+                Assertions.assertEquals(d1.probability(n - k), d2.probability(k),
+                    () -> "probability " + n + " " + (n - k));
+            }
+        }
     }
 }

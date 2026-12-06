@@ -439,4 +439,21 @@ class HypergeometricDistributionTest extends BaseDiscreteDistributionTest {
                 DoubleTolerances.ulps(10), "cdf(m1-1) + pmf(m1) + pmf(m+1) + sf(m+1)");
         }
     }
+
+    /**
+     * Test the accuracy of the log probability. The expected values were computed using
+     * mpmath. The hypergeometric probability is computed using three binomial probabilities.
+     * These cases have a deviance part close to the threshold for the series expansion used
+     * in the original saddle point algorithm. The direct formula has cancellation.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "6061, 3016, 5644, 2760, -15.39029604083473188635281",
+        "3587, 2291, 1096, 565, -54.46908267550810392241396",
+        "12546, 7876, 7987, 5412, -119.9396093080643549406196",
+    })
+    void testLogProbabilityAccuracy(int nn, int k, int n, int x, double expected) {
+        final HypergeometricDistribution dist = HypergeometricDistribution.of(nn, k, n);
+        TestUtils.assertEquals(expected, dist.logProbability(x), DoubleTolerances.ulps(2));
+    }
 }
