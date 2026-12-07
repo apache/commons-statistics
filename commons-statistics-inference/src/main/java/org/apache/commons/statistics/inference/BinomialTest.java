@@ -158,8 +158,26 @@ public final class BinomialTest {
 
         // Use the mode as the point of largest probability.
         // The lower or upper mode is important for the search below.
-        final int m1 = (int) Math.ceil((n + 1.0) * probability) - 1;
-        final int m2 = (int) Math.floor((n + 1.0) * probability);
+        // The mode is ceil((n+1)*p) - 1 or floor((n+1)*p). When (n+1)*p is an
+        // integer the distribution has two modes.
+        // Note: The detection of two modes must match the BinomialDistribution
+        // which returns the same value for both modes. Test (n+1)*p and (n+1)*(1-p)
+        // using rounded products: the result is the same for the reflected
+        // distribution with probability of success 1-p when 1-p is exact.
+        final double mode1 = (n + 1.0) * probability;
+        final double mode2 = (n + 1.0) * (1 - probability);
+        final int m1;
+        final int m2;
+        if (mode1 == Math.floor(mode1)) {
+            m2 = (int) mode1;
+            m1 = m2 - 1;
+        } else if (mode2 == Math.floor(mode2)) {
+            m2 = n + 1 - (int) mode2;
+            m1 = m2 - 1;
+        } else {
+            m2 = (int) mode1;
+            m1 = m2;
+        }
         if (k < m1) {
             final double pk = distribution.logProbability(k);
             // Lower half = cdf(k)
