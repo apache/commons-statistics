@@ -42,6 +42,7 @@
     <exclude name="GenericsNaming" />
     <exclude name="OnlyOneReturn" />
     <exclude name="UseUnderscoresInNumericLiterals" />
+    <exclude name="LocalVariableDeclarationShouldBeAtStartOfBlock" />
 
     <!-- Disable this rule in favour of the more configurable rule in checkstyle. -->
     <exclude name="LocalVariableNamingConventions" />
