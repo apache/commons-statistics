@@ -34,7 +34,9 @@ class GumbelDistributionTest extends BaseContinuousDistributionTest {
             {10.0, 0.0},
             {10.0, -0.1},
             {Double.NaN, 1.0},
-            {10.0, Double.NaN}
+            {10.0, Double.NaN},
+            // Infinite scale produces a non-functional (all-NaN) distribution: STATISTICS-96
+            {10.0, Double.POSITIVE_INFINITY}
         };
     }
 

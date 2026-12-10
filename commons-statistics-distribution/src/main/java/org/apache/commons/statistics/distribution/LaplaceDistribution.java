@@ -60,9 +60,9 @@ public final class LaplaceDistribution extends AbstractContinuousDistribution {
      */
     public static LaplaceDistribution of(double mu,
                                          double beta) {
-        if (!(beta > 0)) {
-            // zero, negative or nan
-            throw new DistributionException(DistributionException.NOT_STRICTLY_POSITIVE, beta);
+        if (!(beta > 0 && beta < Double.POSITIVE_INFINITY)) {
+            // zero, negative, infinite or nan
+            throw new DistributionException(DistributionException.NOT_STRICTLY_POSITIVE_FINITE, beta);
         }
         if (Double.isNaN(mu)) {
             throw new DistributionException(DistributionException.NAN, "Location");
