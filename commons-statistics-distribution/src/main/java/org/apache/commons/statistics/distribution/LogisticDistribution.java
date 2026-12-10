@@ -66,9 +66,9 @@ public final class LogisticDistribution extends AbstractContinuousDistribution {
      */
     public static LogisticDistribution of(double mu,
                                           double scale) {
-        if (!(scale > 0)) {
-            // zero, negative or nan
-            throw new DistributionException(DistributionException.NOT_STRICTLY_POSITIVE,
+        if (!(scale > 0 && scale < Double.POSITIVE_INFINITY)) {
+            // zero, negative, infinite or nan
+            throw new DistributionException(DistributionException.NOT_STRICTLY_POSITIVE_FINITE,
                                             scale);
         }
         if (Double.isNaN(mu)) {

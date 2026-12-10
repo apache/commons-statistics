@@ -53,6 +53,12 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="fix" due-to="Amal Saidov" issue="STATISTICS-96">
+        "distribution": Reject a non-finite scale parameter in the location-scale
+        distributions (Normal, Cauchy, Laplace, Logistic, Gumbel and Levy). An infinite
+        scale previously created a non-functional distribution whose probability functions
+        returned NaN, inconsistent with a scale approaching Double.MAX_VALUE.
+      </action>
       <action dev="aherbert" type="fix" due-to="Alex Herbert" issue="STATISTICS-106">
         "CauchyDistribution": Improve the accuracy of the cumulative and survival
         probability in the tails. The cancellation of one half discarded the
