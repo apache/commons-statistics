@@ -84,19 +84,19 @@ public final class NormalDistribution extends AbstractContinuousDistribution {
      * @param mean Mean for this distribution.
      * @param sd Standard deviation for this distribution.
      * @return the distribution
-     * @throws IllegalArgumentException if {@code sd <= 0} or is {@code NaN};
+     * @throws IllegalArgumentException if {@code sd <= 0}, is infinite or is {@code NaN};
      * or {@code mean} is NaN.
      */
     public static NormalDistribution of(double mean,
                                         double sd) {
-        if (sd > 0) {
+        if (sd > 0 && sd < Double.POSITIVE_INFINITY) {
             if (Double.isNaN(mean)) {
                 throw new DistributionException(DistributionException.NAN, "Mean");
             }
             return new NormalDistribution(mean, sd);
         }
-        // zero, negative or nan
-        throw new DistributionException(DistributionException.NOT_STRICTLY_POSITIVE, sd);
+        // zero, negative, infinite or nan
+        throw new DistributionException(DistributionException.NOT_STRICTLY_POSITIVE_FINITE, sd);
     }
 
     /**
