@@ -68,9 +68,8 @@ public final class CauchyDistribution extends AbstractContinuousDistribution {
      */
     public static CauchyDistribution of(double location,
                                         double scale) {
-        if (!(scale > 0)) {
-            // zero, negative or nan
-            throw new DistributionException(DistributionException.NOT_STRICTLY_POSITIVE, scale);
+        if (!ArgumentUtils.isFiniteStrictlyPositive(scale)) {
+            throw new DistributionException(DistributionException.NOT_STRICTLY_POSITIVE_FINITE, scale);
         }
         if (Double.isNaN(location)) {
             throw new DistributionException(DistributionException.NAN, "Location");

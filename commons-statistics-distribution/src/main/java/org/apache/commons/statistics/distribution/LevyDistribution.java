@@ -69,9 +69,8 @@ public final class LevyDistribution extends AbstractContinuousDistribution {
      */
     public static LevyDistribution of(double mu,
                                       double c) {
-        if (!(c > 0)) {
-            // zero, negative or nan
-            throw new DistributionException(DistributionException.NOT_STRICTLY_POSITIVE,
+        if (!ArgumentUtils.isFiniteStrictlyPositive(c)) {
+            throw new DistributionException(DistributionException.NOT_STRICTLY_POSITIVE_FINITE,
                                             c);
         }
         if (Double.isNaN(mu)) {

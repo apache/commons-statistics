@@ -100,8 +100,7 @@ public final class ParetoDistribution extends AbstractContinuousDistribution {
      */
     public static ParetoDistribution of(double scale,
                                         double shape) {
-        if (!(scale > 0 && scale < Double.POSITIVE_INFINITY)) {
-            // zero, negative, infinite or nan
+        if (!ArgumentUtils.isFiniteStrictlyPositive(scale)) {
             throw new DistributionException(DistributionException.NOT_STRICTLY_POSITIVE_FINITE, scale);
         }
         if (!(shape > 0)) {
