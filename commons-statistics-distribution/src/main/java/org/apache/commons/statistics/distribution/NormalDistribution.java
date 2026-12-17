@@ -89,7 +89,7 @@ public final class NormalDistribution extends AbstractContinuousDistribution {
      */
     public static NormalDistribution of(double mean,
                                         double sd) {
-        if (sd > 0 && sd < Double.POSITIVE_INFINITY) {
+        if (ArgumentUtils.isFiniteStrictlyPositive(sd)) {
             if (Double.isNaN(mean)) {
                 throw new DistributionException(DistributionException.NAN, "Mean");
             }
