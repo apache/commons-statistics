@@ -36,6 +36,10 @@ import org.apache.commons.rng.sampling.distribution.StableSampler;
 public final class CauchyDistribution extends AbstractContinuousDistribution {
     /** The value of one half. */
     private static final double HALF = 0.5;
+    /** The value of one quarter. */
+    private static final double QUARTER = 0.25;
+    /** The value of three quarters. */
+    private static final double THREE_QUARTERS = 0.75;
     /** The location of this distribution. */
     private final double location;
     /** The scale of this distribution. */
@@ -117,11 +121,16 @@ public final class CauchyDistribution extends AbstractContinuousDistribution {
 
     /**
      * Compute the CDF of the Cauchy distribution with location 0 and scale 1.
+     * <p>The lower tail uses the equivalent form {@code atan(-1 / x) / pi} for {@code x < -1}
+     * to avoid the cancellation of {@code 1/2 + atan(x) / pi}.
      * @param x Point at which the CDF is evaluated
      * @return CDF(x)
      */
     private static double cdf(double x) {
-        return 0.5 + (Math.atan(x) / Math.PI);
+        if (x < -1) {
+            return Math.atan(-1 / x) / Math.PI;
+        }
+        return HALF + (Math.atan(x) / Math.PI);
     }
 
     /**
@@ -159,42 +168,39 @@ public final class CauchyDistribution extends AbstractContinuousDistribution {
     }
 
     /**
-     * Compute the value of \( \tan(\pi (p - 1/2)) \) for a probability \( p \) strictly within (0, 1).
+     * Compute the value of {@code tan(pi (p - 1/2))} for a probability {@code p} strictly within (0, 1).
      *
-     * <p>The subtraction of one half from \( p \) loses the significant digits of a probability
+     * <p>For {@code p} in [1/4, 3/4] the difference {@code p - 1/2} is exact. Outside this range
+     * the subtraction of one half from {@code p} loses the significant digits of a probability
      * close to 0 or 1, so the tails are computed using the equivalent forms
-     * \( -\cot(\pi p) \) and \( \cot(\pi (1 - p)) \) respectively.
+     * {@code -cot(pi p)} and {@code cot(pi (1 - p))} respectively.
+     *
+     * <p>Note: The tail form is not used close to the median as the tangent is close to zero
+     * and the relative error of the rounded value of {@code pi p} close to {@code pi / 2} is
+     * amplified.
      *
      * @param p Probability.
      * @return tan(pi (p - 1/2))
      */
     private static double tailTangent(double p) {
-        // The tangent is exactly zero at the median; this also avoids the rounding
-        // of pi (p - 1/2) to a non-zero value.
-        if (p == HALF) {
-            return 0;
+        if (p >= QUARTER && p <= THREE_QUARTERS) {
+            // Exact subtraction. The tangent is exactly zero at the median.
+            return Math.tan(Math.PI * (p - HALF));
         }
         // Avoid the cancellation of the significant digits of p in (p - 1/2).
-        // Assume p != 1/2; the two branches agree at the rounding of pi p.
         return p < HALF ?
             -cotPi(p) :
             cotPi(1 - p);
     }
 
     /**
-     * Compute the cotangent of {@code pi x} for a value {@code x} in (0, 0.5].
-     *
-     * <p>For small \( x \), \( \sin(\pi x) \) has a relative error of
-     * \( (\pi x)^2 / 6 \) so the division by it is avoided.
+     * Compute the cotangent of {@code pi x} for a value {@code x} in (0, 0.25).
      *
      * @param x Value.
      * @return cot(pi x)
      */
     private static double cotPi(double x) {
-        final double px = Math.PI * x;
-        return px < HALF ?
-            1 / Math.tan(px) :
-            Math.cos(px) / Math.sin(px);
+        return 1 / Math.tan(Math.PI * x);
     }
 
     /**
