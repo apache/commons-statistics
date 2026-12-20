@@ -53,6 +53,12 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="fix" due-to="Alex Herbert" issue="STATISTICS-106">
+        "CauchyDistribution": Improve the accuracy of the cumulative and survival
+        probability in the tails. The cancellation of one half discarded the
+        significant digits, so the result lost precision and was zero in the far tail.
+        Improve the accuracy of the inverse probability functions close to the median.
+      </action>
       <action dev="aherbert" type="update" due-to="Alex Herbert" issue="STATISTICS-105">
         "distribution": Improve the accuracy and speed of the saddle point expansion used
         to compute the probability mass function of the binomial, Poisson and

@@ -90,12 +90,60 @@ class CauchyDistributionTest extends BaseContinuousDistributionTest {
     }
 
     /**
-     * Test the quantile function in the tails is monotonic and antisymmetric.
+     * Test the quantile function close to the median.
      *
-     * <p>The tail values can not be checked with a round trip through the cumulative
-     * probability: \( 1/2 + \arctan(x) / \pi \) cancels by \( \pi / 2 \) so the relative
-     * accuracy of {@code cdf(icdf(p))} is \( \mathrm{ulp}(\pi/2) / p \) and is zero for
-     * the smallest probabilities.
+     * <p>The tangent is close to zero and the cotangent forms used in the tails,
+     * \( -\cot(\pi p) \) and \( \cot(\pi (1 - p)) \), have a large relative error
+     * as the rounded value of \( \pi p \) is close to \( \pi / 2 \). The expected
+     * values are \( \tan(\pi (p - 1/2)) \) computed using mpmath.
+     */
+    @Test
+    void testInverseProbabilityCentre() {
+        final CauchyDistribution dist = CauchyDistribution.of(0, 1);
+        final double[] p = {
+            0.25, 0.3, 0.4, 0.45, 0.49999882423641856, 0.5 - 0x1.0p-30, 0.5 - 0x1.0p-54,
+            0.5, 0.5 + 0x1.0p-53, 0.5 + 0x1.0p-30, 0.5000011498325425, 0.6, 0.75
+        };
+        final double[] icdf = {
+            -1, -0.72654252800536094, -0.32491969623290625, -0.15838444032453626,
+            -3.6937702298278366e-6, -2.9258361585343194e-9, -1.7439342490043159e-16,
+            0, 3.4878684980086319e-16, 2.9258361585343194e-9, 3.6123054684330147e-6,
+            0.32491969623290625, 1
+        };
+        for (int i = 0; i < p.length; i++) {
+            final double pi = p[i];
+            final double expected = icdf[i];
+            final double tolerance = Math.abs(expected) * 5e-16;
+            Assertions.assertEquals(expected, dist.inverseCumulativeProbability(pi), tolerance,
+                () -> "icdf(" + pi + ")");
+            Assertions.assertEquals(-expected, dist.inverseSurvivalProbability(pi), tolerance,
+                () -> "isf(" + pi + ")");
+        }
+    }
+
+    /**
+     * Test the round trip of the quantile function through the cumulative probability
+     * and the survival probability in the tails.
+     *
+     * <p>The cumulative probability is computed as \( \arctan(-1/x) / \pi \) in the lower
+     * tail. This avoids the cancellation of \( 1/2 + \arctan(x) / \pi \) which has a
+     * relative accuracy of \( \mathrm{ulp}(1/2) / p \) and is zero for the smallest
+     * probabilities.
+     */
+    @Test
+    void testInverseProbabilityTailsRoundTrip() {
+        final CauchyDistribution dist = CauchyDistribution.of(0, 1);
+        for (int i = -1; i >= -300; i--) {
+            final double p = Math.pow(10, i);
+            final double x = dist.inverseCumulativeProbability(p);
+            Assertions.assertEquals(p, dist.cumulativeProbability(x), p * 1e-15, () -> "cdf(icdf(" + p + "))");
+            final double y = dist.inverseSurvivalProbability(p);
+            Assertions.assertEquals(p, dist.survivalProbability(y), p * 1e-15, () -> "sf(isf(" + p + "))");
+        }
+    }
+
+    /**
+     * Test the quantile function in the tails is monotonic and antisymmetric.
      */
     @Test
     void testInverseProbabilityTailsAreMonotonic() {
