@@ -64,7 +64,7 @@ public final class LevyDistribution extends AbstractContinuousDistribution {
      * @param mu Location parameter.
      * @param c Scale parameter.
      * @return the distribution
-     * @throws IllegalArgumentException if {@code c <= 0} or is {@code NaN};
+     * @throws IllegalArgumentException if {@code c <= 0}, is infinite or is {@code NaN};
      * or {@code mu} is NaN.
      */
     public static LevyDistribution of(double mu,

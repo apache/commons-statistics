@@ -61,7 +61,7 @@ public final class LogisticDistribution extends AbstractContinuousDistribution {
      * @param mu Location parameter.
      * @param scale Scale parameter (must be positive).
      * @return the distribution
-     * @throws IllegalArgumentException if {@code scale <= 0} or is {@code NaN};
+     * @throws IllegalArgumentException if {@code scale <= 0}, is infinite or is {@code NaN};
      * or {@code mu} is NaN.
      */
     public static LogisticDistribution of(double mu,

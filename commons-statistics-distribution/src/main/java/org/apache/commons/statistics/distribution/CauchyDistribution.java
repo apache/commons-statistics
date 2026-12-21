@@ -67,7 +67,7 @@ public final class CauchyDistribution extends AbstractContinuousDistribution {
      * @param location Location parameter.
      * @param scale Scale parameter.
      * @return the distribution
-     * @throws IllegalArgumentException if {@code scale <= 0} or is {@code NaN};
+     * @throws IllegalArgumentException if {@code scale <= 0}, is infinite or is {@code NaN};
      * or {@code location} is NaN.
      */
     public static CauchyDistribution of(double location,
