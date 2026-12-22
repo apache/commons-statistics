@@ -45,7 +45,9 @@ class NormalDistributionTest extends BaseContinuousDistributionTest {
             {0.0, 0.0},
             {0.0, -0.1},
             {Double.NaN, 1.0},
-            {0.0, Double.NaN}
+            {0.0, Double.NaN},
+            // Infinite standard deviation produces a non-functional (all-NaN) distribution: STATISTICS-96
+            {0.0, Double.POSITIVE_INFINITY}
         };
     }
 

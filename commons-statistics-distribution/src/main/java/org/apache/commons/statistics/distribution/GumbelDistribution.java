@@ -68,14 +68,13 @@ public final class GumbelDistribution extends AbstractContinuousDistribution {
      * @param mu Location parameter.
      * @param beta Scale parameter (must be positive).
      * @return the distribution
-     * @throws IllegalArgumentException if {@code beta <= 0} or is {@code NaN};
+     * @throws IllegalArgumentException if {@code beta <= 0}, is infinite or is {@code NaN};
      * or {@code mu} is NaN
      */
     public static GumbelDistribution of(double mu,
                                         double beta) {
-        if (!(beta > 0)) {
-            // zero, negative or nan
-            throw new DistributionException(DistributionException.NOT_STRICTLY_POSITIVE, beta);
+        if (!ArgumentUtils.isFiniteStrictlyPositive(beta)) {
+            throw new DistributionException(DistributionException.NOT_STRICTLY_POSITIVE_FINITE, beta);
         }
         if (Double.isNaN(mu)) {
             throw new DistributionException(DistributionException.NAN, "Location");
