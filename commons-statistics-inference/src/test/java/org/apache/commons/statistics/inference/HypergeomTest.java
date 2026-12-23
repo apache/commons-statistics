@@ -16,6 +16,7 @@
  */
 package org.apache.commons.statistics.inference;
 
+import org.apache.commons.numbers.combinatorics.BinomialCoefficient;
 import org.apache.commons.statistics.distribution.HypergeometricDistribution;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,17 +26,21 @@ import org.junit.jupiter.params.provider.CsvSource;
  * Test cases for {@link Hypergeom}.
  *
  * <p>This verifies the cache of the hypergeometric distribution is used to compute the same
- * probability values as the underlying {@link HypergeometricDistribution}.
+ * probability values as the underlying {@link HypergeometricDistribution}. For a small population
+ * size the values are verified against the exact values.
  */
 class HypergeomTest {
 
     @ParameterizedTest
     @CsvSource({
-        "10, 5, 5",
-        "10, 3, 5",
-        "12, 5, 3",
+        // Small distributions do not use the underlying distribution to compute the values
+        "10, 5, 5, 1e-15, 1e-15",
+        "10, 3, 5, 1e-15, 1e-15",
+        "12, 5, 3, 1e-15, 1e-15",
+        "57, 28, 28, 0, 2e-15",
+        "70, 20, 30, 0, 2e-15",
     })
-    void testDistribution(int n, int k, int m) {
+    void testDistribution(int n, int k, int m, double eps, double epsSum) {
         final HypergeometricDistribution d1 = HypergeometricDistribution.of(n, k, m);
         final Hypergeom d2 = new Hypergeom(n, k, m);
         final int lo = d1.getSupportLowerBound();
@@ -55,17 +60,17 @@ class HypergeomTest {
         // for part of the support.
         double cdf = 0;
         for (int x = lo; x <= hi; x++) {
-            Assertions.assertEquals(d1.probability(x), d2.pmf(x), "pmf");
+            TestUtils.assertRelativelyEquals(d1.probability(x), d2.pmf(x), eps, "pmf");
             cdf += d1.probability(x);
             if (x < hi) {
-                Assertions.assertEquals(cdf, d2.cdf(x), "cdf");
+                TestUtils.assertRelativelyEquals(cdf, d2.cdf(x), eps, "cdf");
             }
-            TestUtils.assertRelativelyEquals(d1.cumulativeProbability(x), d2.cdf(x), 1e-15, "cdf vs distribution");
-            TestUtils.assertRelativelyEquals(d1.survivalProbability(x), d2.sf(x), 1e-15, "sf vs distribution");
+            TestUtils.assertRelativelyEquals(d1.cumulativeProbability(x), d2.cdf(x), epsSum, "cdf vs distribution");
+            TestUtils.assertRelativelyEquals(d1.survivalProbability(x), d2.sf(x), epsSum, "sf vs distribution");
         }
         double sf = 0;
         for (int x = hi; x >= lo; x--) {
-            Assertions.assertEquals(sf, d2.sf(x), "sf");
+            TestUtils.assertRelativelyEquals(sf, d2.sf(x), eps, "sf");
             sf += d1.probability(x);
         }
         // Test the mode is the highest pmf
@@ -89,5 +94,41 @@ class HypergeomTest {
                 break;
             }
         }
+    }
+
+    /**
+     * Test the values are the closest double to the exact value when the population size is small.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "1, 0, 1",
+        "10, 5, 5",
+        "17, 6, 7",
+        "31, 11, 14",
+        "56, 20, 41",
+        "56, 28, 28",
+    })
+    void testExact(int n, int k, int m) {
+        final Hypergeom d = new Hypergeom(n, k, m);
+        final int lo = d.getSupportLowerBound();
+        final int hi = d.getSupportUpperBound();
+        // All sums are less than 2^53 and the conversion to double is exact
+        final double denominator = BinomialCoefficient.value(n, m);
+        long cdf = 0;
+        long sf = BinomialCoefficient.value(n, m);
+        for (int x = lo; x <= hi; x++) {
+            final long v = BinomialCoefficient.value(k, x) * BinomialCoefficient.value(n - k, m - x);
+            cdf += v;
+            sf -= v;
+            Assertions.assertEquals(v / denominator, d.pmf(x), "pmf");
+            Assertions.assertEquals(cdf / denominator, d.cdf(x), "cdf");
+            Assertions.assertEquals(sf / denominator, d.sf(x), "sf");
+            // Lower tail and the upper tail excluding the next value
+            if (x + 1 < hi) {
+                final long next = BinomialCoefficient.value(k, x + 1) * BinomialCoefficient.value(n - k, m - x - 1);
+                Assertions.assertEquals((cdf + sf - next) / denominator, d.tails(x, x + 1), "tails");
+            }
+        }
+        Assertions.assertEquals(0, sf, "sum of the numerators");
     }
 }

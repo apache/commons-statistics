@@ -36,6 +36,11 @@ import org.apache.commons.statistics.distribution.HypergeometricDistribution;
  * 10<sup>9</sup> function evaluations. Take this cost into account when the table
  * counts are derived from untrusted input, and bound the table sum accordingly.
  *
+ * <p>The two-sided p-value requires comparison of the probability of each possible table with the
+ * probability of the input table. If the sum of the table is at most 56 the comparison is exact.
+ * For a larger table the probabilities have rounding error; a table with the same probability as
+ * the input table may not be identified as equal, and the p-value can depend on this rounding.
+ *
  * @see <a href="https://en.wikipedia.org/wiki/Fisher%27s_exact_test">Fisher&#39;s exact test (Wikipedia)</a>
  * @since 1.1
  */
@@ -159,6 +164,10 @@ public final class FisherExactTest {
         final int k = a + b;
         final int n = a + c;
 
+        if (nn <= Hypergeom.MAX_EXACT) {
+            return new BaseSignificanceResult(statistic, computeP(a, new Hypergeom(nn, k, n)));
+        }
+
         // Note: The distribution validates the population size is > 0
         final HypergeometricDistribution distribution = HypergeometricDistribution.of(nn, k, n);
         // Note: The cumulative probabilities are computed by a direct sum of the probability
@@ -176,6 +185,23 @@ public final class FisherExactTest {
             p = twoSidedTest(a, distribution);
         }
         return new BaseSignificanceResult(statistic, p);
+    }
+
+    /**
+     * Compute the p-value using the distribution for a small table. This is the same
+     * computation used by the UnconditionedExactTest for Boschloo's test.
+     *
+     * @param k Observed value.
+     * @param distribution Hypergeometric distribution.
+     * @return p-value
+     */
+    private double computeP(int k, Hypergeom distribution) {
+        if (alternative == AlternativeHypothesis.GREATER_THAN) {
+            return distribution.sf(k - 1);
+        } else if (alternative == AlternativeHypothesis.LESS_THAN) {
+            return distribution.cdf(k);
+        }
+        return UnconditionedExactTest.statisticBoschlooTwoSided(distribution, k);
     }
 
     /**
@@ -227,7 +253,7 @@ public final class FisherExactTest {
         // UnconditionedExactTest to compute Fisher's p-value for Boschloo's test.
 
         // Note: This does not search <= pK with a relative tolerance.
-        // Values that are mathematically equal are computed as exactly equal:
+        // Values that are equal by symmetry are computed as exactly equal:
         // - Within the distribution equal values occur at the two modes of a bimodal
         //   distribution, and when the distribution is symmetric: N = 2K (or N = 2n by
         //   parameter symmetry). The hypergeometric distribution computes equal values
@@ -235,6 +261,8 @@ public final class FisherExactTest {
         // - A reflected table (swap the rows, swap the columns, or transpose) has the
         //   same p-value. The reflected distribution computes the same probabilities
         //   and each tail is summed in the same order from the end of the support.
+        // Other equal values can differ by rounding error. This does not occur for small tables
+        // which use exact values (see Hypergeom).
 
         // Use the mode as the point of largest probability.
         final int nn = distribution.getPopulationSize();

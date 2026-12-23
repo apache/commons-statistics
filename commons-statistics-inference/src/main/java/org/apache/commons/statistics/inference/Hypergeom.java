@@ -16,6 +16,7 @@
  */
 package org.apache.commons.statistics.inference;
 
+import org.apache.commons.numbers.combinatorics.BinomialCoefficientDouble;
 import org.apache.commons.statistics.distribution.HypergeometricDistribution;
 
 /**
@@ -26,13 +27,26 @@ import org.apache.commons.statistics.distribution.HypergeometricDistribution;
  * The CDF and SF are each summed from the corresponding end of the support. This
  * ensures a reflected distribution computes the same values for reflected arguments.
  *
+ * <p>When the population size is small the probabilities are computed as a ratio of two exact
+ * integers. This has a single rounding, thus probabilities (or sums of probabilities) that are
+ * mathematically equal are computed as exactly equal. For a larger population size
+ * this is only ensured for values that are equal by symmetry.
+ *
  * @since 1.1
  */
 class Hypergeom {
+    /** The maximum population size N where the probabilities are computed using exact integers.
+     * This is the largest N where all binomial coefficients are below 2^53:
+     * {@code binom(56, 28) = 7.65e15; binom(57, 28) = 1.50e16; 2^53 = 9.01e15}. */
+    static final int MAX_EXACT = 56;
+
     /** The lower bound of the support (inclusive). */
     private final int lowerBound;
     /** The upper bound of the support (inclusive). */
     private final int upperBound;
+    /** Denominator of all the cached values. This is {@code binom(N, n)} when the cached values
+     * are exact integers; otherwise 1. */
+    private final double denominator;
     /** Cached probability values. This holds values from x=0 even though the supported
      * lower bound may be above x=0. This allows x to be used as an index without offsetting
      * using the lower bound. */
@@ -67,8 +81,21 @@ class Hypergeom {
 
         // PMF values
         prob = new double[upperBound + 1];
-        for (int x = lowerBound; x <= upperBound; x++) {
-            prob[x] = dist.probability(x);
+        if (populationSize <= MAX_EXACT) {
+            // pmf(x) = binom(K, x) * binom(N-K, n-x) / binom(N, n)
+            // Cache the numerators. The sum of all numerators is binom(N, n) < 2^53
+            // so each numerator and each cumulative sum is an exact integer.
+            denominator = BinomialCoefficientDouble.value(populationSize, sampleSize);
+            final int numberOfFailures = populationSize - numberOfSuccesses;
+            for (int x = lowerBound; x <= upperBound; x++) {
+                prob[x] = BinomialCoefficientDouble.value(numberOfSuccesses, x) *
+                          BinomialCoefficientDouble.value(numberOfFailures, sampleSize - x);
+            }
+        } else {
+            denominator = 1;
+            for (int x = lowerBound; x <= upperBound; x++) {
+                prob[x] = dist.probability(x);
+            }
         }
 
         // Cumulative probability values.
@@ -167,7 +194,7 @@ class Hypergeom {
      * @throws IndexOutOfBoundsException if the value {@code x} is not in the supported domain.
      */
     double pmf(int x) {
-        return prob[x];
+        return prob[x] / denominator;
     }
 
     /**
@@ -182,7 +209,7 @@ class Hypergeom {
         } else if (x >= upperBound) {
             return 1.0;
         }
-        return cdfValues[x];
+        return cdfValues[x] / denominator;
     }
 
     /**
@@ -198,6 +225,21 @@ class Hypergeom {
         } else if (x >= upperBound) {
             return 0.0;
         }
-        return sfValues[x];
+        return sfValues[x] / denominator;
+    }
+
+    /**
+     * Compute the sum of the lower and upper tails of the distribution. The tails must not overlap.
+     *
+     * <p>This is not the same as {@code cdf(x) + sf(y)} which rounds each tail before the sum.
+     *
+     * @param x Upper limit of the lower tail (inclusive).
+     * @param y Lower limit of the upper tail (exclusive).
+     * @return {@code P(X <= x) + P(X > y)}
+     */
+    double tails(int x, int y) {
+        final double lower = x < lowerBound ? 0 : cdfValues[x];
+        final double upper = y >= upperBound ? 0 : sfValues[y];
+        return (lower + upper) / denominator;
     }
 }

@@ -203,6 +203,11 @@ public final class UnconditionedExactTest {
          * {@link AlternativeHypothesis}. The more extreme tables are identified using
          * \( p(X) \le p(X_0) \).
          *
+         * <p>If the sum of the table is at most 56 the comparison of the p-values is exact.
+         * For a larger table the p-values have rounding error; a table with the same p-value as
+         * the input table may not be identified as equal, and the result can depend on
+         * this rounding.
+         *
          * <p>This method is always uniformly more powerful than Fisher's test.
          *
          * @see FisherExactTest
@@ -914,7 +919,7 @@ public final class UnconditionedExactTest {
      * @param k Observed value.
      * @return p-value
      */
-    private static double statisticBoschlooTwoSided(Hypergeom distribution, int k) {
+    static double statisticBoschlooTwoSided(Hypergeom distribution, int k) {
         // Find all i where Pr(X = i) <= Pr(X = k) and sum them.
         // The result is the same as FisherExactTest. The unimodal distribution
         // is summed in each tail from the end of the support. The tail containing
@@ -922,7 +927,8 @@ public final class UnconditionedExactTest {
         // The point i is found using binary search within the cached PMF values.
 
         // Note: This does not search <= pK with a relative tolerance (t): pk * (1+t)
-        // Values that are mathematically equal are computed as exactly equal:
+        // For small tables the distribution is exact. Otherwise only values that are equal by
+        // symmetry are computed as exactly equal:
         // - Within the distribution equal values occur at the two modes of a bimodal
         //   distribution, and when the distribution is symmetric: N = 2K (or N = 2n by
         //   parameter symmetry). The hypergeometric distribution computes equal values
@@ -942,8 +948,7 @@ public final class UnconditionedExactTest {
             // Bracket with the upper mode.
             final int i = Searches.searchDescending(m2, distribution.getSupportUpperBound(), pk,
                 distribution::pmf);
-            return distribution.cdf(k) +
-                   distribution.sf(i - 1);
+            return distribution.tails(k, i - 1);
         } else if (k > m2) {
             // Upper half = sf(k - 1)
             // Find lower half. As k > upper mode i should never
@@ -951,8 +956,7 @@ public final class UnconditionedExactTest {
             // Bracket with the lower mode.
             final int i = Searches.searchAscending(distribution.getSupportLowerBound(), m1, pk,
                 distribution::pmf);
-            return distribution.cdf(i) +
-                   distribution.sf(k - 1);
+            return distribution.tails(i, k - 1);
         }
         // k == mode : all p(i) are equal or lower
         return 1.0;
@@ -974,11 +978,13 @@ public final class UnconditionedExactTest {
         // It could be added using statistic * (1+t).
         // On small input tables a misclassification can significantly change the result
         // as the table list size change is relatively large compared to the total table count.
-        // This is currently handled by supporting symmetry in the hypergeometric
-        // distribution used to compute the Fisher p-value. This removes
+        // For small tables the Fisher p-value is computed from exact integers and there is no
+        // misclassification. For larger tables this is handled by supporting symmetry in the
+        // hypergeometric distribution used to compute the Fisher p-value. This removes
         // misclassifcation in the two-sided case when values on either side of
         // the mode for a symmetric distribution are equal. The 2x2 table candidates
-        // corresponding to each side will have the same p-value.
+        // corresponding to each side will have the same p-value. Tables from different
+        // distributions (i+j) that have the same p-value can be misclassified.
 
         final double statistic = statisticBoschloo(a, b, m, n);
 
