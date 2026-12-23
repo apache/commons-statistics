@@ -533,6 +533,7 @@ class UnconditionedExactTestTest {
         // Note that SciPy does not use p <= p0. It uses p <= p0*(1+1e-13) to allow some floating
         // point error when comparing the Fisher p-value's. See https://github.com/scipy/scipy/pull/14178
         // This has not been implemented in the Java code which uses an exact inequality.
+        // The Fisher p-values are computed from exact integers when the table sum is at most 56.
         //
         // The following reference data uses R for the two-sided test statistic as this is not
         // supported by SciPy. The two-sided p-value can use the SciPy result if it closely matches
@@ -622,6 +623,19 @@ class UnconditionedExactTestTest {
             Method.BOSCHLOO, 33, true,
             new double[] {1, 1, 0.5},
             new double[] {1, 1, 0.25}, 1e-15, 1e-15));
+
+        // Cases where tables with a different number of successes (a+b) have an equal Fisher
+        // p-value. This is not an equality by symmetry.
+        // two-sided: {{0, 7}, {4, 4}} has the same p-value: 1 / 13
+        builder.add(Arguments.of(1, 9, 3, 2,
+            Method.BOSCHLOO, 33, true,
+            new double[] {1.0 / 13, 0.9963369963369964, 1.0 / 13},
+            new double[] {0.051025390625, 0.9706044718055501, 0.03540054481109345}, 1e-14, 1e-14));
+        // less: {{2, 13}, {2, 1}} has the same p-value: 11 / 102
+        builder.add(Arguments.of(0, 7, 4, 7,
+            Method.BOSCHLOO, 33, true,
+            new double[] {73.0 / 612, 1, 11.0 / 102},
+            new double[] {0.0906219482421875, 1, 0.05017530095941669}, 1e-14, 1e-14));
         return builder.build();
     }
 

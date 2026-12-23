@@ -18,8 +18,10 @@ package org.apache.commons.statistics.inference;
 
 import java.util.Arrays;
 import java.util.function.Consumer;
+import java.util.function.IntToDoubleFunction;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.apache.commons.numbers.combinatorics.BinomialCoefficient;
 import org.apache.commons.statistics.distribution.HypergeometricDistribution;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -85,24 +87,36 @@ class FisherExactTestTest {
      */
     @ParameterizedTest
     @CsvSource({
+        // Small tables are exact
+        "0, 0, 1, 0",
+        "1, 0, 1, 0",
+        "0, 1, 1, 0",
+        "1, 1, 1, 0",
+        "8, 7, 13, 0",
+        "10, 12, 24, 0",
+        "20, 25, 43, 0",
+        "28, 28, 56, 0",
+        // Create a contingency table where the hypergeometric mode is 1.5
+        "4, 2, 8, 0",
         // The epsilon here is due to a difference in summation of p-values. This test
         // sums all p-values in the same stream which uses an extended precision sum.
         // The FisherExactTest adds the CDF and SF which use standard precision summations.
-        "0, 0, 1, 2e-16",
-        "1, 0, 1, 2e-16",
-        "0, 1, 1, 2e-16",
-        "1, 1, 1, 2e-16",
-        "8, 7, 13, 1.1e-15",
-        "10, 12, 24, 7e-16",
-        "20, 25, 43, 3e-16",
-        // Create a contingency table where the hypergeometric mode is 1.5
-        "4, 2, 8, 3e-16",
+        "20, 25, 57, 2e-15",
+        "30, 40, 90, 2e-15",
     })
     void testFisherExactTest(int n, int kk, int nn, double eps) {
         final HypergeometricDistribution dist = HypergeometricDistribution.of(nn, kk, n);
         final int low = dist.getSupportLowerBound();
         final int high = dist.getSupportUpperBound();
-        final double[] pk = IntStream.rangeClosed(0, high).mapToDouble(dist::probability).toArray();
+        // Small tables use the numerators of the probabilities. These are exact integers with an
+        // exact sum. The denominator is applied last.
+        final boolean exact = nn <= 56;
+        final IntToDoubleFunction pmf = exact ?
+            i -> BinomialCoefficient.value(kk, i) * BinomialCoefficient.value(nn - kk, n - i) :
+            dist::probability;
+        final double[] pk = IntStream.rangeClosed(0, high)
+            .mapToDouble(i -> i < low ? 0 : pmf.applyAsDouble(i)).toArray();
+        final double denominator = exact ? BinomialCoefficient.value(nn, n) : 1;
 
         // Note: TestUtils.assertProbability expects exact equality when p is 0 or 1.
         // We *could* set the maximum for the sum to below 1 to avoid this.
@@ -121,13 +135,13 @@ class FisherExactTestTest {
 
             // One-sided
             expected = k == high ? 1 :
-                Math.min(maxP, IntStream.rangeClosed(low, k).mapToDouble(i -> pk[i]).sum());
+                Math.min(maxP, IntStream.rangeClosed(low, k).mapToDouble(i -> pk[i]).sum() / denominator);
             TestUtils.assertProbability(expected,
                 less.test(table).getPValue(), eps,
                 () -> "less than: k=" + k);
 
             expected = k == low ? 1 :
-                Math.min(maxP, IntStream.rangeClosed(k, high).mapToDouble(i -> pk[i]).sum());
+                Math.min(maxP, IntStream.rangeClosed(k, high).mapToDouble(i -> pk[i]).sum() / denominator);
             TestUtils.assertProbability(expected,
                 greater.test(table).getPValue(), eps,
                 () -> "greater than: k=" + k);
@@ -136,7 +150,7 @@ class FisherExactTestTest {
             // Find all i where Pr(X = i) <= Pr(X = k) and sum them.
             // Create an exact sum of 1.0 when all Pr(X = i) <= Pr(X = k).
             expected = IntStream.rangeClosed(low, high).noneMatch(i -> pk[i] > pk[k]) ? 1 :
-                Math.min(maxP, Arrays.stream(pk).filter(x -> x <= pk[k]).sum());
+                Math.min(maxP, Arrays.stream(pk).filter(x -> x <= pk[k]).sum() / denominator);
             TestUtils.assertProbability(expected,
                     twoSided.test(table).getPValue(), eps,
                 () -> "two-sided: k=" + k);
@@ -238,7 +252,10 @@ class FisherExactTestTest {
         // Cases for STATISTICS-104
         return Stream.of(
             Arguments.of(0, 2, 2, 3, 1.0),
-            Arguments.of(2, 8, 13, 7, 502.0 / 10005)
+            Arguments.of(2, 8, 13, 7, 502.0 / 10005),
+            // Equal probabilities that are not equal by symmetry
+            Arguments.of(0, 6, 7, 4, 61.0 / 1768),
+            Arguments.of(1, 10, 13, 7, 6311.0 / 930465)
         );
     }
 
