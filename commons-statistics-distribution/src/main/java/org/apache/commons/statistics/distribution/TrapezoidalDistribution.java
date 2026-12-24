@@ -401,7 +401,7 @@ public abstract class TrapezoidalDistribution extends AbstractContinuousDistribu
         if (b == c) {
             return new TriangularTrapezoidalDistribution(a, b, d);
         }
-        if (d - a == c - b) {
+        if (a == b && c == d) {
             return new UniformTrapezoidalDistribution(a, d);
         }
         return new RegularTrapezoidalDistribution(a, b, c, d);
