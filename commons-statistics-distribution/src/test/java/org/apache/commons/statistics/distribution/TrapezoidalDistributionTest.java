@@ -169,6 +169,17 @@ class TrapezoidalDistributionTest extends BaseContinuousDistributionTest {
             DoubleTolerances.ulps(0));
     }
 
+    @Test
+    void testNonUniformNotMisclassifiedAsUniform() {
+        final double b = 1e-17;
+        final TrapezoidalDistribution dist = TrapezoidalDistribution.of(0.0, b, 1.0, 1.0);
+        Assertions.assertEquals(b, dist.getB());
+        Assertions.assertEquals(0.0, dist.density(0.0));
+        final TrapezoidalDistribution wide = TrapezoidalDistribution.of(
+            -Double.MAX_VALUE, -0.8 * Double.MAX_VALUE, 0.8 * Double.MAX_VALUE, Double.MAX_VALUE);
+        Assertions.assertEquals(-0.8 * Double.MAX_VALUE, wide.getB());
+    }
+
     /**
      * Compute the trapezoid distribution survival probability for the value {@code x}
      * in the region {@code [c, d]}.
