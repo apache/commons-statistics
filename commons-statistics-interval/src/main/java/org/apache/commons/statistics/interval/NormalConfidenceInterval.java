@@ -35,6 +35,9 @@ public enum NormalConfidenceInterval {
     MEAN {
         @Override
         Interval create(double mean, double variance, long n, double alpha) {
+            if (variance == 0) {
+                return new BaseInterval(mean, mean);
+            }
             final double c = TDistribution.of(n - 1).inverseSurvivalProbability(alpha * 0.5);
             final double distance = c * Math.sqrt(variance / n);
             return new BaseInterval(mean - distance, mean + distance);
@@ -46,6 +49,9 @@ public enum NormalConfidenceInterval {
     VARIANCE {
         @Override
         Interval create(double mean, double variance, long n, double alpha) {
+            if (variance == 0) {
+                return new BaseInterval(0, 0);
+            }
             final ChiSquaredDistribution d = ChiSquaredDistribution.of(n - 1);
             final double f = variance * (n - 1.0);
             final double lower = f / d.inverseSurvivalProbability(alpha * 0.5);
