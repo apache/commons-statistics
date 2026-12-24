@@ -102,8 +102,13 @@ class NormalConfidenceIntervalTest {
         add(builder, method, 2.9535381946732131, 5.2628380291790835, 50, 0.1, 3.887312567406342, 7.6002576083181186,
             1e-14);
 
-        // Edge cases of zero variance: the interval should be [0, 0]
-        add(builder, method, 1.23, 0.0, 100, 0.05, 0.0, 0.0, 0.0);
+        // Edge cases of zero variance: the interval should be [mean, mean] or [0, 0]
+        // including when alpha is small enough that quantiles reach 0 or +Infinity.
+        add(builder, NormalConfidenceInterval.MEAN, 1.23, 0.0, 100, 0.05, 1.23, 1.23, 0.0);
+        add(builder, NormalConfidenceInterval.MEAN, 1.23, 0.0, 2, Math.nextUp(0.0), 1.23, 1.23, 0.0);
+        add(builder, NormalConfidenceInterval.VARIANCE, 1.23, 0.0, 100, 0.05, 0.0, 0.0, 0.0);
+        add(builder, NormalConfidenceInterval.VARIANCE, 1.23, 0.0, 2, 1e-170, 0.0, 0.0, 0.0);
+        add(builder, NormalConfidenceInterval.VARIANCE, 1.23, 0.0, 2, Math.nextUp(0.0), 0.0, 0.0, 0.0);
 
         // Approximate formula for asymptotic distributions at large n uses z critical value
         // from a normal distribution, here z_{0.025} = 1.96
