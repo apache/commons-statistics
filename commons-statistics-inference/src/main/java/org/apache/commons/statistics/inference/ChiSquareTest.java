@@ -224,8 +224,8 @@ public final class ChiSquareTest {
         Arguments.checkNonNegative(observed2);
 
         // Compute and compare count sums
-        long colSum1 = 0;
-        long colSum2 = 0;
+        double colSum1 = 0;
+        double colSum2 = 0;
         for (int i = 0; i < observed1.length; i++) {
             final long obs1 = observed1[i];
             final long obs2 = observed2[i];
@@ -240,7 +240,7 @@ public final class ChiSquareTest {
         // Compare and compute weight only if different
         final boolean unequalCounts = colSum1 != colSum2;
         final double weight = unequalCounts ?
-            Math.sqrt((double) colSum1 / colSum2) : 1;
+            Math.sqrt(colSum1 / colSum2) : 1;
         // Compute chi-square
         // This exploits an algebraic rearrangement of the generic n*m contingency table case
         // for a single sum squared addition per row.
