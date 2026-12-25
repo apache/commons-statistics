@@ -78,6 +78,11 @@
     <Method name="twoSidedBinomialTest"/>
     <Bug pattern="FE_FLOATING_POINT_EQUALITY" />
   </Match>
+  <Match>
+    <Class name="org.apache.commons.statistics.inference.ChiSquareTest" />
+    <Method name="statistic" />
+    <Bug pattern="FE_FLOATING_POINT_EQUALITY" />
+  </Match>
 
   <!-- Intentional use of floating-point loop counters -->
   <Match>

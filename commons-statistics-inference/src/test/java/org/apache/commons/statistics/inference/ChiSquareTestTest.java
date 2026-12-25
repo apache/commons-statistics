@@ -269,4 +269,20 @@ class ChiSquareTestTest {
                 return Arguments.of(b);
             });
     }
+
+    @Test
+    void testChiSquareTestTwoSampleLongSumOverflow() {
+        final ChiSquareTest test = ChiSquareTest.withDefaults();
+        final long[] obs1 = {Long.MAX_VALUE, 1L};
+        final long[] obs2 = {1L, 1L};
+        final double expected = test.statistic(new long[][] {obs1, obs2});
+        Assertions.assertTrue(Double.isFinite(expected) && expected > 0);
+        TestUtils.assertRelativelyEquals(expected, test.statistic(obs1, obs2), 1e-14, "overflow sum");
+
+        final long[] obs3 = {Long.MAX_VALUE, Long.MAX_VALUE, 2L};
+        final long[] obs4 = {1L, 1L, 1L};
+        final double expectedZeroWrap = test.statistic(new long[][] {obs3, obs4});
+        Assertions.assertTrue(Double.isFinite(expectedZeroWrap) && expectedZeroWrap > 0);
+        TestUtils.assertRelativelyEquals(expectedZeroWrap, test.statistic(obs3, obs4), 1e-14, "zero-wrap sum");
+    }
 }
