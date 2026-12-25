@@ -53,6 +53,22 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="fix" due-to="w15115">
+        "ChiSquareTest": Fix long overflow in ChiSquareTest two-sample column sums.
+        Sums are now accumuated in double precision. The behaviour of the two-sample
+        test now matches the two-way table test.
+      </action>
+      <action dev="aherbert" type="fix" due-to="w15115">
+        "NormalConfidenceInterval": Avoid NaN bounds when the variance is zero.
+        Bounds are now returned as [mean, mean] and [0, 0] for the mean and
+        variance confidence intervals with a zero variance.
+      </action>
+      <action dev="aherbert" type="fix" due-to="w15115">
+        "TrapezoidalDistribution": Validate a uniform distribution using a == b
+        and c == d. This avoids error in the d - a == c - b test where floating-point
+        error can create a true when a &lt; b, or c &lt; d; or the subtraction
+        may create overflow to infinity.
+      </action>
       <action dev="aherbert" type="fix" due-to="Amal Saidov" issue="STATISTICS-96">
         "distribution": Reject a non-finite scale parameter in the location-scale
         distributions (Normal, Cauchy, Laplace, Logistic, Gumbel and Levy). An infinite
@@ -184,22 +200,6 @@ Adds interval module (requires Java 8).
     <release version="1.1" date="2024-08-20" description="
 Adds ranking, inference, descriptive and bom modules (requires Java 8).
 ">
-      <action dev="aherbert" type="fix" due-to="w15115">
-        "ChiSquareTest": Fix long overflow in ChiSquareTest two-sample column sums.
-        Sums are now accumuated in double precision. The behaviour of the two-sample
-        test now matches the two-way table test.
-      </action>
-      <action dev="aherbert" type="fix" due-to="w15115">
-        "NormalConfidenceInterval": Avoid NaN bounds when the variance is zero.
-        Bounds are now returned as [mean, mean] and [0, 0] for the mean and
-        variance confidence intervals with a zero variance.
-      </action>
-      <action dev="aherbert" type="fix" due-to="w15115">
-        "TrapezoidalDistribution": Validate a uniform distribution using a == b
-        and c == d. This avoids error in the d - a == c - b test where floating-point
-        error can create a true when a &lt; b, or c &lt; d; or the subtraction
-        may create overflow to infinity.
-      </action>
       <action dev="aherbert" type="fix" issue="STATISTICS-88">
         "LogUniformDistribution": Add a log uniform distribution.
       </action>
