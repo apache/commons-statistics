@@ -35,15 +35,11 @@ import org.apache.commons.statistics.distribution.ChiSquaredDistribution;
  */
 public final class GTest {
     // Note:
-    // The g-test statistic is a summation of terms with positive and negative sign
-    // and thus the sum may exhibit cancellation. This class uses separate high precision
-    // sums of the positive and negative terms which are then combined.
-    // Total cancellation for a large number of terms will not impact
-    // p-values of interest around critical alpha values as the Chi^2
-    // distribution exhibits strong concentration around its mean (degrees of freedom, k).
-    // The summation only need maintain enough bits in the final sum to distinguish
-    // g values around critical alpha values where 0 << chisq.sf(g, k) << 0.5: g > k,
-    // with k = number of terms - 1.
+    // The g-test statistic is 2 * sum(o * ln(o/e)). This is a summation of terms with
+    // positive and negative sign and thus the sum may exhibit cancellation. The observed
+    // and expected counts have the same total so this class uses the equivalent sum of
+    // o * ln(o/e) - (o - e). These terms are non-negative and there is no cancellation
+    // in the sum (see computeTerm).
 
     /** Default instance. */
     private static final GTest DEFAULT = new GTest(0);
@@ -112,23 +108,11 @@ public final class GTest {
         if (e == 0) {
             throw new InferenceException(InferenceException.NO_DATA);
         }
-        // g = 2 * sum{o * ln(o/e)}
-        //   = 2 * [ sum{o * ln(o)} - sum(o) * ln(e) ]
-        // The second form has more cancellation as the sums are larger.
-        // Separate sum for positive and negative terms.
         final Sum sum = Sum.create();
-        final Sum sum2 = Sum.create();
-        for (final double o : observed) {
-            if (o > e) {
-                // Positive term
-                sum.add(o * Math.log(o / e));
-            } else if (o > 0) {
-                // Negative term
-                // Process non-zero counts to avoid 0 * -inf = NaN
-                sum2.add(o * Math.log(o / e));
-            }
+        for (final long o : observed) {
+            sum.add(computeTerm(o, e));
         }
-        return sum.add(sum2).getAsDouble() * 2;
+        return sum.getAsDouble() * 2;
     }
 
     /**
@@ -148,32 +132,19 @@ public final class GTest {
      * @see #test(double[], long[])
      */
     public double statistic(double[] expected, long[] observed) {
-        // g = 2 * sum{o * ln(o/e)}
-        // The sum of o and e must be the same.
+        // The sum of o and e must be the same
         final double ratio = StatisticUtils.computeRatio(expected, observed);
-        // High precision sum to reduce cancellation.
-        // Separate sum for positive and negative terms.
         final Sum sum = Sum.create();
-        final Sum sum2 = Sum.create();
         for (int i = 0; i < observed.length; i++) {
-            final long o = observed[i];
-            // Process non-zero counts to avoid 0 * -inf = NaN
-            if (o != 0) {
-                final double term = o * Math.log(o / (ratio * expected[i]));
-                if (term < 0) {
-                    sum2.add(term);
-                } else {
-                    sum.add(term);
-                }
-            }
+            sum.add(computeTerm(observed[i], ratio * expected[i]));
         }
-        return sum.add(sum2).getAsDouble() * 2;
+        return sum.getAsDouble() * 2;
     }
 
     /**
      * Computes a G-test statistic associated with a G-test of
      * independence based on the input {@code counts} array, viewed as a two-way
-     * table. The formula used to compute the test statistic is:
+     * table. The test statistic is:
      *
      * <p>\[ G = 2 \cdot \sum_{ij}{O_{ij}} \cdot \left[ H(r) + H(c) - H(r,c) \right] \]
      *
@@ -204,16 +175,11 @@ public final class GTest {
         final double[] sumi = new double[ni];
         final double[] sumj = new double[nj];
         double n = 0;
-        // We can sum data on the first pass. See below for computation details.
-        final Sum sum = Sum.create();
         for (int i = 0; i < ni; i++) {
             for (int j = 0; j < nj; j++) {
                 final long c = counts[i][j];
                 sumi[i] += c;
                 sumj[j] += c;
-                if (c > 1) {
-                    sum.add(c * Math.log(c));
-                }
             }
             checkNonZero(sumi[i], "Row", i);
             n += sumi[i];
@@ -223,29 +189,14 @@ public final class GTest {
             checkNonZero(sumj[j], "Column", j);
         }
 
-        // This computes a modified form of the Shannon entropy H without requiring
-        // normalisation of observations to probabilities and without negation,
-        // i.e. we compute n * [ H(r) + H(c) - H(r,c) ] as [ H'(r,c) - H'(r) - H'(c) ].
-
-        // H  = -sum (p * log(p))
-        // H' = n * sum (p * log(p))
-        //    = n * sum (o/n * log(o/n))
-        //    = n * [ sum(o/n * log(o)) - sum(o/n * log(n)) ]
-        //    = sum(o * log(o)) - n log(n)
-
-        // After 3 modified entropy sums H'(r,c) - H'(r) - H'(c) compensation is (-1 + 2) * n log(n)
-        sum.addProduct(n, Math.log(n));
-        // Negative terms
-        final Sum sum2 = Sum.create();
-        // All these counts are above zero so no check for zeros
-        for (final double c : sumi) {
-            sum2.add(c * -Math.log(c));
+        // The expected count is the product of the row and column sums divided by the total
+        final Sum sum = Sum.create();
+        for (int i = 0; i < ni; i++) {
+            for (int j = 0; j < nj; j++) {
+                sum.add(computeTerm(counts[i][j], sumi[i] * sumj[j] / n));
+            }
         }
-        for (final double c : sumj) {
-            sum2.add(c * -Math.log(c));
-        }
-
-        return sum.add(sum2).getAsDouble() * 2;
+        return sum.getAsDouble() * 2;
     }
 
     /**
@@ -305,6 +256,33 @@ public final class GTest {
         final double df = (counts.length - 1.0) * (counts[0].length - 1.0);
         final double p = computeP(g, df);
         return new BaseSignificanceResult(g, p);
+    }
+
+    /**
+     * Compute the term {@code o * ln(o/e) - (o - e)}. This is non-negative, and is zero
+     * when {@code o == e}.
+     *
+     * <p>If the observed and expected counts have the same total then {@code sum(o - e) = 0}
+     * and the sum of the terms is {@code sum(o * ln(o/e))}. A relative error in the
+     * factor used to scale the expected counts changes {@code sum(o * ln(o/e))} and
+     * {@code sum(o - e)} by the same amount, and so has a negligible effect on the sum of
+     * the terms.
+     *
+     * @param o Observed count.
+     * @param e Expected count.
+     * @return the term
+     */
+    private static double computeTerm(double o, double e) {
+        if (o == 0) {
+            // Avoid 0 * -inf = NaN
+            return e;
+        }
+        final double d = o - e;
+        // Use log1p to maintain precision when o is close to e.
+        // Avoid this when o << e as d / e is close to -1.
+        final double logRatio = o < e * 0.5 ? Math.log(o / e) : Math.log1p(d / e);
+        // Rounding error may create a negative when o is very close to e
+        return Math.max(0, o * logRatio - d);
     }
 
     /**
