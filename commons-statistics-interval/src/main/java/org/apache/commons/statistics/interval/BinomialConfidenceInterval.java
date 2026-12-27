@@ -57,6 +57,9 @@ public enum BinomialConfidenceInterval {
      * Implements the Wilson score method for creating a binomial proportion confidence
      * interval.
      *
+     * <p>When {@code x = 0} the lower limit is exactly 0, and when {@code x = n} the
+     * upper limit is exactly 1.
+     *
      * @see <a
      * href="https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Wilson_score_interval">
      * Normal approximation interval (Wikipedia)</a>
@@ -70,7 +73,10 @@ public enum BinomialConfidenceInterval {
             final double denom = 1 + z2 / n;
             final double centre = (p + 0.5 * z2 / n) / denom;
             final double distance = z * Math.sqrt(p * (1 - p) / n + z2 / (4.0 * n * n)) / denom;
-            return new BaseInterval(centre - distance, centre + distance);
+            // Set the exact limits to avoid rounding errors, which may exceed the interval [0, 1]
+            final double lower = x == 0 ? 0 : centre - distance;
+            final double upper = x == n ? 1 : centre + distance;
+            return new BaseInterval(lower, upper);
         }
     },
     /**
