@@ -53,6 +53,10 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="fix" due-to="jahandadirfan">
+        "GTest": Fix cancellation in the G-test statistic. Update the computation
+        so each term is positive and the summation avoids cancellation.
+      </action>
       <action dev="aherbert" type="fix" due-to="w15115">
         "ChiSquareTest": Fix long overflow in ChiSquareTest two-sample column sums.
         Sums are now accumuated in double precision. The behaviour of the two-sample
