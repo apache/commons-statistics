@@ -44,6 +44,8 @@ public final class GTest {
     // The summation only need maintain enough bits in the final sum to distinguish
     // g values around critical alpha values where 0 << chisq.sf(g, k) << 0.5: g > k,
     // with k = number of terms - 1.
+    // The statistic for a two-way table uses a sum of non-negative terms which has no
+    // cancellation (see computeTerm).
 
     /** Default instance. */
     private static final GTest DEFAULT = new GTest(0);
@@ -173,7 +175,7 @@ public final class GTest {
     /**
      * Computes a G-test statistic associated with a G-test of
      * independence based on the input {@code counts} array, viewed as a two-way
-     * table. The formula used to compute the test statistic is:
+     * table. The test statistic is:
      *
      * <p>\[ G = 2 \cdot \sum_{ij}{O_{ij}} \cdot \left[ H(r) + H(c) - H(r,c) \right] \]
      *
@@ -204,16 +206,11 @@ public final class GTest {
         final double[] sumi = new double[ni];
         final double[] sumj = new double[nj];
         double n = 0;
-        // We can sum data on the first pass. See below for computation details.
-        final Sum sum = Sum.create();
         for (int i = 0; i < ni; i++) {
             for (int j = 0; j < nj; j++) {
                 final long c = counts[i][j];
                 sumi[i] += c;
                 sumj[j] += c;
-                if (c > 1) {
-                    sum.add(c * Math.log(c));
-                }
             }
             checkNonZero(sumi[i], "Row", i);
             n += sumi[i];
@@ -223,29 +220,14 @@ public final class GTest {
             checkNonZero(sumj[j], "Column", j);
         }
 
-        // This computes a modified form of the Shannon entropy H without requiring
-        // normalisation of observations to probabilities and without negation,
-        // i.e. we compute n * [ H(r) + H(c) - H(r,c) ] as [ H'(r,c) - H'(r) - H'(c) ].
-
-        // H  = -sum (p * log(p))
-        // H' = n * sum (p * log(p))
-        //    = n * sum (o/n * log(o/n))
-        //    = n * [ sum(o/n * log(o)) - sum(o/n * log(n)) ]
-        //    = sum(o * log(o)) - n log(n)
-
-        // After 3 modified entropy sums H'(r,c) - H'(r) - H'(c) compensation is (-1 + 2) * n log(n)
-        sum.addProduct(n, Math.log(n));
-        // Negative terms
-        final Sum sum2 = Sum.create();
-        // All these counts are above zero so no check for zeros
-        for (final double c : sumi) {
-            sum2.add(c * -Math.log(c));
+        // The expected count is the product of the row and column sums divided by the total
+        final Sum sum = Sum.create();
+        for (int i = 0; i < ni; i++) {
+            for (int j = 0; j < nj; j++) {
+                sum.add(computeTerm(counts[i][j], sumi[i] * sumj[j] / n));
+            }
         }
-        for (final double c : sumj) {
-            sum2.add(c * -Math.log(c));
-        }
-
-        return sum.add(sum2).getAsDouble() * 2;
+        return sum.getAsDouble() * 2;
     }
 
     /**
@@ -305,6 +287,30 @@ public final class GTest {
         final double df = (counts.length - 1.0) * (counts[0].length - 1.0);
         final double p = computeP(g, df);
         return new BaseSignificanceResult(g, p);
+    }
+
+    /**
+     * Compute the term {@code o * ln(o/e) - (o - e)}. This is non-negative, and is zero
+     * when {@code o == e}.
+     *
+     * <p>If the observed and expected counts have the same total then {@code sum(o - e) = 0}
+     * and the sum of the terms is {@code sum(o * ln(o/e))}.
+     *
+     * @param o Observed count.
+     * @param e Expected count.
+     * @return the term
+     */
+    private static double computeTerm(double o, double e) {
+        if (o == 0) {
+            // Avoid 0 * -inf = NaN
+            return e;
+        }
+        final double d = o - e;
+        // Use log1p to maintain precision when o is close to e.
+        // Avoid this when o << e as d / e is close to -1.
+        final double logRatio = o < e * 0.5 ? Math.log(o / e) : Math.log1p(d / e);
+        // Rounding error may create a negative when o is very close to e
+        return Math.max(0, o * logRatio - d);
     }
 
     /**

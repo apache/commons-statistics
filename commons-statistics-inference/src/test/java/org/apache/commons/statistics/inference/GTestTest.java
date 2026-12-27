@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Test cases for {@link GTest}.
@@ -289,7 +290,33 @@ class GTestTest {
         builder.add(Arguments.of(
                 new long[][] {{268, 199, 0, 42}, {807, 0, 759, 184}},
                 986.235141341116, 1.74232879611265000E-213, 8e-13, 4e-12));
+        // Large counts. Reference values computed using 70 digit arithmetic (Python decimal).
+        builder.add(Arguments.of(
+                new long[][] {{29000001000L, 29000000000L}, {87000000000L, 87000000000L}},
+                1.2931034204072539e-05, 0.99713083347151688, 2e-7, 1e-9));
+        builder.add(Arguments.of(
+                new long[][] {{100000002000000000L, 100000000000000000L}, {100000000000000000L, 100000000000000000L}},
+                9.9999998500000018, 0.0015654023855080528, 2e-7, 1e-6));
+        builder.add(Arguments.of(
+                new long[][] {{10, 0}, {100000000000000000L, 100000000000000000L}},
+                13.862943611198906, 0.00019663765560209783, 1e-14, 1e-13));
         return builder.build();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {1, 10, 1000000000L, 1000000000000000L})
+    void testGTestTableIndependent(long scale) {
+        // Rows and columns are exactly independent: G = 0
+        for (int i = 1; i <= 30; i++) {
+            for (int j = 1; j <= 30; j++) {
+                final long[][] counts = {{scale * i, scale * j}, {3 * scale * i, 3 * scale * j}};
+                final SignificanceResult r = GTest.withDefaults().test(counts);
+                final double g = r.getStatistic();
+                Assertions.assertTrue(g >= 0, () -> "Negative statistic: " + g);
+                Assertions.assertEquals(0, g, 1e-10, "statistic");
+                Assertions.assertEquals(1, r.getPValue(), 1e-5, "p-value");
+            }
+        }
     }
 
     @ParameterizedTest
