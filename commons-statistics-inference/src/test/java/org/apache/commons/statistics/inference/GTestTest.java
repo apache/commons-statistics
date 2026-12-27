@@ -40,6 +40,34 @@ class GTestTest {
     // https://www.biostathandbook.com/gtestgof.html
     // https://www.biostathandbook.com/gtestind.html
 
+    // Reference values computed using Python Decimal (v3.14.7) with 50 digits.
+    // The output is the statistic and the p-value for each case. The p-value is repeated for
+    // each degrees of freedom adjustment.
+    //
+    // from decimal import *
+    // getcontext().prec = 50
+    // pi = Decimal('3.14159265358979323846264338327950288419716939937511')
+    // def g(e, o):
+    //     r = sum(o) / sum(e)
+    //     return 2 * sum(x * (x / (y * r)).ln() for x, y in zip(o, e))
+    // def sf(x, k):  # Chi-squared survival function
+    //     x /= 2
+    //     t, s = (2 * (x / pi).sqrt() if k % 2 else 1) * (-x).exp(), 1
+    //     for i in range(200):
+    //         if i >= k // 2:
+    //             s -= t
+    //         t *= x / (i + 1 + Decimal(k % 2) / 2)
+    //     return s
+    // for e, o in (('3 1', '423 133'),
+    //              ('0.54 0.40 0.05 0.01', '70 79 3 4'),
+    //              ('1 1', '70000001000000000 70000000000000000'),
+    //              ('1 1 1 1', '70000001000000000 70000000000000000 70000000000000000 70000000000000000'),
+    //              ('3 1', '300000002000000000 100000000000000000'),
+    //              ('1 2 3 4', '100000001000000000 200000000000000000 300000000000000000 400000000000000000')):
+    //     e, o = [[*map(Decimal, x.split())] for x in (e, o)]
+    //     x = g(e, o)
+    //     print(float(x), *[float(sf(x, k)) for k in range(len(e) - 1, 0, -1)])
+
     @Test
     void testInvalidOptionsThrows() {
         final GTest test = GTest.withDefaults();
@@ -181,16 +209,21 @@ class GTestTest {
 
     static Stream<Arguments> testGTest() {
         final Stream.Builder<Arguments> builder = Stream.builder();
+        // Statistic and p-value from Python Decimal (see above).
+        // Previous values: 0.34872172558757, 0.554837623613194 (limited by rounding error).
         builder.add(Arguments.of(
             new double[] {3, 1},
             new long[] {423, 133},
-            0.34872172558757,
-            new double[] {0.554837623613194}));
+            0.34872172558763087,
+            new double[] {0.5548376236131599}));
+        // p-values from Python Decimal (see above).
+        // Previous values: 0.00433370617191827, 0.00139843767734328, 0.000288318409713092
+        // (limited by rounding error).
         builder.add(Arguments.of(
             new double[] {0.54, 0.40, 0.05, 0.01},
             new long[] {70, 79, 3, 4},
             13.1447992204914,
-            new double[] {0.00433370617191827, 0.00139843767734328, 0.000288318409713092}));
+            new double[] {0.004333706171918195, 0.0013984376773432572, 0.00028831840971308684}));
         // Uniform
         builder.add(Arguments.of(
             new double[] {0.25, 0.25, 0.25, 0.25},
@@ -214,6 +247,66 @@ class GTestTest {
             15.4930971961286,
             new double[] {0.000432231774708477, 0.0000828071000018937}));
         return builder.build();
+    }
+
+    @ParameterizedTest
+    @MethodSource
+    void testGTestLargeCounts(double[] exp, long[] obs, double statistic, double p) {
+        final SignificanceResult r = GTest.withDefaults().test(exp, obs);
+        TestUtils.assertRelativelyEquals(statistic, r.getStatistic(), 2e-7, "statistic");
+        TestUtils.assertProbability(p, r.getPValue(), 1e-6, "p-value");
+        if (Arrays.stream(exp).distinct().count() == 1) {
+            final SignificanceResult r2 = GTest.withDefaults().test(obs);
+            TestUtils.assertRelativelyEquals(statistic, r2.getStatistic(), 2e-7, "uniform statistic");
+            TestUtils.assertProbability(p, r2.getPValue(), 1e-6, "uniform p-value");
+        }
+    }
+
+    static Stream<Arguments> testGTestLargeCounts() {
+        final Stream.Builder<Arguments> builder = Stream.builder();
+        // Observed is close to expected. Reference values from Python Decimal (see above).
+        builder.add(Arguments.of(
+            new double[] {1, 1},
+            new long[] {70000001000000000L, 70000000000000000L},
+            7.142857091836735, 0.0075263153805823525));
+        builder.add(Arguments.of(
+            new double[] {1, 1, 1, 1},
+            new long[] {70000001000000000L, 70000000000000000L, 70000000000000000L, 70000000000000000L},
+            10.714285650510204, 0.013375554300710687));
+        builder.add(Arguments.of(
+            new double[] {3, 1},
+            new long[] {300000002000000000L, 100000000000000000L},
+            3.3333333203703703, 0.0678891553968254));
+        builder.add(Arguments.of(
+            new double[] {1, 2, 3, 4},
+            new long[] {100000001000000000L, 200000000000000000L, 300000000000000000L, 400000000000000000L},
+            8.999999967, 0.029290886973641225));
+        return builder.build();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {1, 10, 1000000000L, 1000000000000000L})
+    void testGTestObservedEqualsExpected(long scale) {
+        for (int i = 1; i <= 30; i++) {
+            final long c = scale * i;
+            assertZero(GTest.withDefaults().test(new long[] {c, c, c}));
+            for (int j = 1; j <= 30; j++) {
+                // The scale factor for the expected values is not exact
+                assertZero(GTest.withDefaults().test(new double[] {7 * i, 7 * j}, new long[] {c, scale * j}));
+            }
+        }
+    }
+
+    /**
+     * Assert the result is for a G statistic of zero. The statistic must not be negative.
+     *
+     * @param r Result.
+     */
+    private static void assertZero(SignificanceResult r) {
+        final double g = r.getStatistic();
+        Assertions.assertTrue(g >= 0, () -> "Negative statistic: " + g);
+        Assertions.assertEquals(0, g, 1e-10, "statistic");
+        Assertions.assertEquals(1, r.getPValue(), 1e-5, "p-value");
     }
 
     @Test
@@ -310,11 +403,7 @@ class GTestTest {
         for (int i = 1; i <= 30; i++) {
             for (int j = 1; j <= 30; j++) {
                 final long[][] counts = {{scale * i, scale * j}, {3 * scale * i, 3 * scale * j}};
-                final SignificanceResult r = GTest.withDefaults().test(counts);
-                final double g = r.getStatistic();
-                Assertions.assertTrue(g >= 0, () -> "Negative statistic: " + g);
-                Assertions.assertEquals(0, g, 1e-10, "statistic");
-                Assertions.assertEquals(1, r.getPValue(), 1e-5, "p-value");
+                assertZero(GTest.withDefaults().test(counts));
             }
         }
     }

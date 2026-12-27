@@ -35,17 +35,11 @@ import org.apache.commons.statistics.distribution.ChiSquaredDistribution;
  */
 public final class GTest {
     // Note:
-    // The g-test statistic is a summation of terms with positive and negative sign
-    // and thus the sum may exhibit cancellation. This class uses separate high precision
-    // sums of the positive and negative terms which are then combined.
-    // Total cancellation for a large number of terms will not impact
-    // p-values of interest around critical alpha values as the Chi^2
-    // distribution exhibits strong concentration around its mean (degrees of freedom, k).
-    // The summation only need maintain enough bits in the final sum to distinguish
-    // g values around critical alpha values where 0 << chisq.sf(g, k) << 0.5: g > k,
-    // with k = number of terms - 1.
-    // The statistic for a two-way table uses a sum of non-negative terms which has no
-    // cancellation (see computeTerm).
+    // The g-test statistic is 2 * sum(o * ln(o/e)). This is a summation of terms with
+    // positive and negative sign and thus the sum may exhibit cancellation. The observed
+    // and expected counts have the same total so this class uses the equivalent sum of
+    // o * ln(o/e) - (o - e). These terms are non-negative and there is no cancellation
+    // in the sum (see computeTerm).
 
     /** Default instance. */
     private static final GTest DEFAULT = new GTest(0);
@@ -114,23 +108,11 @@ public final class GTest {
         if (e == 0) {
             throw new InferenceException(InferenceException.NO_DATA);
         }
-        // g = 2 * sum{o * ln(o/e)}
-        //   = 2 * [ sum{o * ln(o)} - sum(o) * ln(e) ]
-        // The second form has more cancellation as the sums are larger.
-        // Separate sum for positive and negative terms.
         final Sum sum = Sum.create();
-        final Sum sum2 = Sum.create();
-        for (final double o : observed) {
-            if (o > e) {
-                // Positive term
-                sum.add(o * Math.log(o / e));
-            } else if (o > 0) {
-                // Negative term
-                // Process non-zero counts to avoid 0 * -inf = NaN
-                sum2.add(o * Math.log(o / e));
-            }
+        for (final long o : observed) {
+            sum.add(computeTerm(o, e));
         }
-        return sum.add(sum2).getAsDouble() * 2;
+        return sum.getAsDouble() * 2;
     }
 
     /**
@@ -150,26 +132,13 @@ public final class GTest {
      * @see #test(double[], long[])
      */
     public double statistic(double[] expected, long[] observed) {
-        // g = 2 * sum{o * ln(o/e)}
-        // The sum of o and e must be the same.
+        // The sum of o and e must be the same
         final double ratio = StatisticUtils.computeRatio(expected, observed);
-        // High precision sum to reduce cancellation.
-        // Separate sum for positive and negative terms.
         final Sum sum = Sum.create();
-        final Sum sum2 = Sum.create();
         for (int i = 0; i < observed.length; i++) {
-            final long o = observed[i];
-            // Process non-zero counts to avoid 0 * -inf = NaN
-            if (o != 0) {
-                final double term = o * Math.log(o / (ratio * expected[i]));
-                if (term < 0) {
-                    sum2.add(term);
-                } else {
-                    sum.add(term);
-                }
-            }
+            sum.add(computeTerm(observed[i], ratio * expected[i]));
         }
-        return sum.add(sum2).getAsDouble() * 2;
+        return sum.getAsDouble() * 2;
     }
 
     /**
@@ -294,7 +263,10 @@ public final class GTest {
      * when {@code o == e}.
      *
      * <p>If the observed and expected counts have the same total then {@code sum(o - e) = 0}
-     * and the sum of the terms is {@code sum(o * ln(o/e))}.
+     * and the sum of the terms is {@code sum(o * ln(o/e))}. A relative error in the
+     * factor used to scale the expected counts changes {@code sum(o * ln(o/e))} and
+     * {@code sum(o - e)} by the same amount, and so has a negligible effect on the sum of
+     * the terms.
      *
      * @param o Observed count.
      * @param e Expected count.
