@@ -53,6 +53,12 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="fix" due-to="jahandadirfan">
+        "TTest": Fix the two-sample test when neither sampler has any variance.
+        When both variances are zero, use n1 + n2 - 2 degrees of freedom. The result
+        is then the same as the homoscedastic test: p is 0 or 1 when t is infinite, and
+        NaN when the means do not differ from mu (t = 0 / 0).
+      </action>
       <action dev="aherbert" type="fix" due-to="w15115">
         "HypergeometricDistribution": Return 0 for the variance when population size
         is 1. Avoids the calculation of 0.0/0.0 generating a NaN variance.
