@@ -367,8 +367,8 @@ class InterpolationTest {
         final StatisticResult actual = Interpolation.interpolate(a, b, t);
         // Note: This tests exact equality of the double value.
         // DD arithmetic can be incorrect by 1 ULP. Current test cases
-        // do not hit this condition.
-        final DoubleTolerance tol = DoubleTolerances.equals();
+        // rarely hit this condition.
+        final DoubleTolerance tol = DoubleTolerances.ulps(1);
         TestHelper.assertEquals(expected, actual, tol, () -> String.format("(%d, %d) * %s", a, b, t));
         // Check caching
         TestHelper.assertEquals(expected, actual, tol, () -> String.format("(%d, %d) * %s (repeated)", a, b, t));
@@ -467,6 +467,8 @@ class InterpolationTest {
         builder.add(Arguments.of(-9223372036854773642L, 9223372036854769547L, 0.5000000000000001));
         // Large difference exactly representable as a double
         builder.add(Arguments.of(-4478619208235831223L, -3752646238795058871L, 0.28196227437773047));
+        // 1 ULP
+        builder.add(Arguments.of(6956839010083709L, 15964038264824702L, 5.551115123125782E-17));
         return builder.build();
     }
 
