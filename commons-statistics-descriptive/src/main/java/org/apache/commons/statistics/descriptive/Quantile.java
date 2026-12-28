@@ -1194,7 +1194,7 @@ public final class Quantile {
             @Override
             double position0(double p, int n) {
                 // np + p - 1
-                return (n + 1) * p - 1;
+                return (n + 1.0) * p - 1;
             }
         },
         /**

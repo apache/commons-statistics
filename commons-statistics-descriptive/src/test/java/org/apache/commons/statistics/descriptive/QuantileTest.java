@@ -1216,4 +1216,11 @@ class QuantileTest {
                               .toArray();
         Assertions.assertEquals(p.length, result.length);
     }
+
+    @Test
+    final void testHF6MaxIntSizeDoesNotOverflow() {
+        final Quantile q = Quantile.withDefaults().with(Quantile.EstimationMethod.HF6);
+        Assertions.assertEquals(1073741823.0, q.evaluate(Integer.MAX_VALUE, i -> (double) i, 0.5));
+        Assertions.assertEquals(Integer.MAX_VALUE - 1.0, q.evaluate(Integer.MAX_VALUE, i -> (double) i, 1.0));
+    }
 }
