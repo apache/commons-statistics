@@ -213,6 +213,16 @@ class HypergeometricDistributionTest extends BaseDiscreteDistributionTest {
     }
 
     @Test
+    void testVariancePopulationSizeOne() {
+        for (int k = 0; k <= 1; k++) {
+            for (int n = 0; n <= 1; n++) {
+                final HypergeometricDistribution dist = HypergeometricDistribution.of(1, k, n);
+                Assertions.assertEquals(0.0, dist.getVariance());
+            }
+        }
+    }
+
+    @Test
     void testMath1021() {
         final int N = 43130568;
         final int m = 42976365;
