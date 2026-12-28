@@ -53,6 +53,14 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="fix" due-to="w15115">
+        "HypergeometricDistribution": Return 0 for the variance when population size
+        is 1. Avoids the calculation of 0.0/0.0 generating a NaN variance.
+      </action>
+      <action dev="aherbert" type="fix" due-to="w15115">
+        "Quantile": Avoid integer overflow in EstimationMethod.HF6 when
+        n is Integer.MAX_VALUE.
+      </action>
       <action dev="aherbert" type="fix" due-to="jahandadirfan">
         "GTest": Fix cancellation in the G-test statistic. Update the computation
         so each term is positive and the summation avoids cancellation.
