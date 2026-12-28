@@ -403,6 +403,49 @@ class TTestTest {
         }
     }
 
+    /**
+     * Test samples with no variance. The Welch-Satterthwaite degrees of freedom are 0 / 0.
+     * The result should match the homoscedastic test.
+     */
+    @ParameterizedTest
+    @MethodSource
+    void testTwoSampleZeroVariance(double mu, double[] x, double[] y, double statistic, double[] p) {
+        final double df = x.length + y.length - 2.0;
+        for (final DataDispersion d : DataDispersion.values()) {
+            final TTest test = TTest.withDefaults().withMu(mu).with(d);
+            Assertions.assertEquals(statistic, test.statistic(x, y), "statistic");
+            int i = 0;
+            for (final AlternativeHypothesis h : AlternativeHypothesis.values()) {
+                final double pValue = p[i++];
+                assertResult(statistic, df, pValue, test.with(h).test(x, y));
+                assertResult(statistic, df, pValue,
+                    test.with(h).test(x[0], 0, x.length, y[0], 0, y.length));
+            }
+        }
+    }
+
+    private static void assertResult(double statistic, double df, double p, TTest.Result r) {
+        Assertions.assertEquals(statistic, r.getStatistic(), "statistic");
+        Assertions.assertEquals(df, r.getDegreesOfFreedom(), "Degrees of freedom");
+        Assertions.assertEquals(p, r.getPValue(), "p-value");
+    }
+
+    static Stream<Arguments> testTwoSampleZeroVariance() {
+        // p-values are in the AlternativeHypothesis enum order: two-sided, greater, less
+        final double nan = Double.NaN;
+        final double inf = Double.POSITIVE_INFINITY;
+        final double[] x = {1, 1, 1};
+        final double[] y = {2, 2, 2, 2, 2};
+        return Stream.of(
+            Arguments.of(0, x, y, -inf, new double[] {0, 1, 0}),
+            Arguments.of(0, y, x, inf, new double[] {0, 0, 1}),
+            Arguments.of(-2, x, y, inf, new double[] {0, 0, 1}),
+            // No difference to the expected mean: t = 0 / 0
+            Arguments.of(0, x, x, nan, new double[] {nan, nan, nan}),
+            Arguments.of(-1, x, y, nan, new double[] {nan, nan, nan})
+        );
+    }
+
     static Stream<Arguments> testTwoSample() {
         // p-values are in the AlternativeHypothesis enum order: two-sided, greater, less
         final Stream.Builder<Arguments> builder = Stream.builder();

@@ -363,6 +363,9 @@ public final class TTest {
      * <p>\[ v = \frac{ (\frac{v_1}{n_1} + \frac{v_2}{n_2})^2 }
      *                { \frac{(v_1/n_1)^2}{n_1-1} + \frac{(v_2/n_2)^2}{n_2-1} } \]
      *
+     * <p>If both variances are zero the approximation is undefined and the homoscedastic
+     * degrees of freedom are used.
+     *
      * <p>The homoscedastic degrees of freedom are \( v = n_1 + n_2 - 2 \).
      *
      * @param m1 First sample mean.
@@ -470,6 +473,12 @@ public final class TTest {
      */
     private static double computeDf(double v1, long n1,
                                     double v2, long n2) {
+        if (v1 == 0 && v2 == 0) {
+            // The approximation is 0 / 0. Use its upper bound, which is also the
+            // homoscedastic value. The p-value does not depend on this choice as the
+            // t statistic is infinite or NaN.
+            return -2.0 + n1 + n2;
+        }
         // Sample sizes are specified as a double to avoid integer overflow
         final double d1 = n1;
         final double d2 = n2;
