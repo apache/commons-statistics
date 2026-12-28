@@ -558,6 +558,9 @@ public final class HypergeometricDistribution extends AbstractDiscreteDistributi
      */
     @Override
     public double getVariance() {
+        if (populationSize == 1) {
+            return 0;
+        }
         final double N = getPopulationSize();
         final double K = getNumberOfSuccesses();
         final double n = getSampleSize();
