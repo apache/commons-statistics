@@ -53,6 +53,11 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="fix" due-to="w15115">
+        "WilcoxonSignedRankTest": Exclude tied zero differences from tie correction
+        to avoid double counting tied zeros. Fixes NaN generated from a negative
+        variance when samples were dominited by many zero values.
+      </action>
       <action dev="aherbert" type="fix" due-to="Naman Singh">
         "TruncatedNormalDistribution": Fix the quantiles and samples when the range is
         far above or below the mean of the parent distribution. If far above the mean
