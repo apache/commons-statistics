@@ -134,9 +134,13 @@ public final class PascalDistribution extends AbstractDiscreteDistribution {
             // overflow
             return 0.0;
         }
-        return BinomialCoefficientDouble.value(n, numberOfSuccesses - 1) *
+        final double p = BinomialCoefficientDouble.value(n, numberOfSuccesses - 1) *
               probabilityOfSuccessPowNumOfSuccesses *
               Math.pow(1.0 - probabilityOfSuccess, x);
+        if (Double.isFinite(p) && p > 0) {
+            return p;
+        }
+        return Math.exp(logProbability(x));
     }
 
     /** {@inheritDoc} */
