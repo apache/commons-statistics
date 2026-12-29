@@ -402,6 +402,66 @@ class TruncatedNormalDistributionTest extends BaseContinuousDistributionTest {
     }
 
     /**
+     * Test the inverse probability functions when the range is in the tail of the parent
+     * normal distribution. The function that maps the range using the complement of the tail
+     * probability must not lose precision. Uses both the range [lower, upper] and the
+     * reflection [-upper, -lower].
+     *
+     * <p>Expected values computed using Python mpmath (60 digits) by bisection of
+     * {@code Q(x) = Q(lower) - p * (Q(lower) - Q(upper))} with {@code Q(x) = erfc(x / sqrt(2)) / 2}.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "5, 6, 1e-10, 5.0000000000192144504",
+        "5, 6, 0.25, 5.0549645803713609676",
+        "5, 6, 0.5, 5.1313717632839191851",
+        "5, 6, 0.9375, 5.5013879833159307935",
+        "8, 9, 1e-10, 8.0000000000123109625",
+        "8, 9, 0.25, 8.0353396219050171815",
+        "8, 9, 0.5, 8.0848888990181664333",
+        "8, 9, 0.9375, 8.334276342332126046",
+        "9, 10, 1e-10, 9.000000000010977987",
+        "9, 10, 0.25, 9.0315274259958556824",
+        "9, 10, 0.5, 9.0757797137385441571",
+        "9, 10, 0.9375, 9.2994180897247507627",
+        "10, Infinity, 1e-10, 10.00000000000990286",
+        "10, Infinity, 0.25, 10.028449055369229552",
+        "10, Infinity, 0.5, 10.068411836081429405",
+        "10, Infinity, 0.9375, 10.270963920491750949",
+        "30, 31, 1e-10, 30.000000000003329642",
+        "30, 31, 0.25, 30.009577257491084983",
+        "30, 31, 0.5, 30.023070467827308926",
+        "30, 31, 0.9375, 30.092175981781983924",
+        "0.5, Infinity, 1e-10, 0.50000000008763644565",
+        "0.5, Infinity, 0.25, 0.73423371577644248499",
+        "0.5, Infinity, 0.5, 1.0182955159602791103",
+        "0.5, Infinity, 0.9375, 2.0687751396403269774",
+    })
+    void testInverseProbabilityInTail(double lower, double upper, double p, double expected) {
+        final DoubleTolerance tol = DoubleTolerances.relative(1e-14);
+        final TruncatedNormalDistribution dist1 = TruncatedNormalDistribution.of(0, 1, lower, upper);
+        TestUtils.assertEquals(expected, dist1.inverseCumulativeProbability(p), tol, "inverse CDF");
+        TestUtils.assertEquals(expected, dist1.inverseSurvivalProbability(1 - p), tol, "inverse SF");
+        final TruncatedNormalDistribution dist2 = TruncatedNormalDistribution.of(0, 1, -upper, -lower);
+        TestUtils.assertEquals(-expected, dist2.inverseSurvivalProbability(p), tol, "reflected inverse SF");
+        TestUtils.assertEquals(-expected, dist2.inverseCumulativeProbability(1 - p), tol, "reflected inverse CDF");
+    }
+
+    /**
+     * Test the sampler when the range is in the upper tail of the parent normal distribution.
+     * This uses the inverse CDF sampler.
+     */
+    @Test
+    void testSamplerInUpperTail() {
+        final TruncatedNormalDistribution dist = TruncatedNormalDistribution.of(0, 1, 10, Double.POSITIVE_INFINITY);
+        final int n = 1000;
+        final double mean = dist.createSampler(RandomSource.XO_SHI_RO_256_PP.create(123456789L))
+            .samples(n).average().getAsDouble();
+        // Allow 5 standard errors
+        Assertions.assertEquals(dist.getMean(), mean, 5 * Math.sqrt(dist.getVariance() / n));
+    }
+
+    /**
      * Assert the mean of the truncated normal distribution is within the provided relative error.
      */
     private static void assertMean(double lower, double upper, double expected, double eps) {

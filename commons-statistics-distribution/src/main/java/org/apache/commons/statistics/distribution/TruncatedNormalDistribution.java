@@ -245,8 +245,12 @@ public final class TruncatedNormalDistribution extends AbstractContinuousDistrib
         } else if (p == 1) {
             return upper;
         }
-        // Linearly map p to the range [lower, upper]
-        final double x = parentNormal.inverseCumulativeProbability(cdfAlpha + p * cdfDelta);
+        // Linearly map p to the range [lower, upper].
+        // If the range is above the mean then use the survival probability of the parent.
+        // This avoids loss of precision as the cumulative probability approaches 1.
+        final double x = cdfAlpha > 0.5 ?
+            parentNormal.inverseSurvivalProbability(sfBeta + (1 - p) * cdfDelta) :
+            parentNormal.inverseCumulativeProbability(cdfAlpha + p * cdfDelta);
         return clipToRange(x);
     }
 
@@ -260,8 +264,12 @@ public final class TruncatedNormalDistribution extends AbstractContinuousDistrib
         } else if (p == 0) {
             return upper;
         }
-        // Linearly map p to the range [lower, upper]
-        final double x = parentNormal.inverseSurvivalProbability(sfBeta + p * cdfDelta);
+        // Linearly map p to the range [lower, upper].
+        // If the range is below the mean then use the cumulative probability of the parent.
+        // This avoids loss of precision as the survival probability approaches 1.
+        final double x = sfBeta > 0.5 ?
+            parentNormal.inverseCumulativeProbability(cdfAlpha + (1 - p) * cdfDelta) :
+            parentNormal.inverseSurvivalProbability(sfBeta + p * cdfDelta);
         return clipToRange(x);
     }
 
