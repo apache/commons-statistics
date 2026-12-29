@@ -16,7 +16,6 @@
  */
 package org.apache.commons.statistics.distribution;
 
-import org.apache.commons.numbers.core.DD;
 import org.apache.commons.numbers.gamma.RegularizedBeta;
 
 /**
@@ -161,23 +160,11 @@ public final class PascalDistribution extends AbstractDiscreteDistribution {
      * @return log(P(r - 1; n, p))
      */
     private double logBinomialProbability(int n) {
-        // Exact means for the saddle point expansion:
-        // mu1 = n * p; mu2 = n - mu1 = n * (1 - p)
-        final DD m1 = DD.ofProduct(n, probabilityOfSuccess);
-        final DD m2 = DD.of(n).subtract(m1);
+        // Note: The overload using the exact means as double-double numbers is slightly more
+        // accurate. It is not used as the means depend on n and cannot be precomputed.
+        // This is a performance choice.
         return SaddlePointExpansionUtils.logBinomialProbability(numberOfSuccesses - 1, n,
-            probabilityOfSuccess, relativeLow(m1), m2.hi(), relativeLow(m2));
-    }
-
-    /**
-     * Gets the low part of the double-double number relative to the high part.
-     *
-     * @param x Double-double number.
-     * @return lo / hi, or zero if the high part is zero
-     */
-    private static double relativeLow(DD x) {
-        final double hi = x.hi();
-        return hi == 0 ? 0 : x.lo() / hi;
+            probabilityOfSuccess, 1 - probabilityOfSuccess);
     }
 
     /** {@inheritDoc} */

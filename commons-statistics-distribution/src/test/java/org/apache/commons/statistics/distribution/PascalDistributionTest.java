@@ -105,7 +105,7 @@ class PascalDistributionTest extends BaseDiscreteDistributionTest {
         final PascalDistribution dist = PascalDistribution.of(r, p);
         // The relative error of the exponential function is the absolute error of the
         // logarithm. This increases with the magnitude of the logarithm.
-        TestUtils.assertEquals(pmf, dist.probability(x), DoubleTolerances.relative(1e-13), "pmf");
+        TestUtils.assertEquals(pmf, dist.probability(x), DoubleTolerances.relative(2e-13), "pmf");
         TestUtils.assertEquals(logpmf, dist.logProbability(x), DoubleTolerances.relative(1e-14), "log pmf");
     }
 
