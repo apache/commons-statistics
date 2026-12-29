@@ -523,4 +523,11 @@ class BinomialDistributionTest extends BaseDiscreteDistributionTest {
             }
         }
     }
+
+    @Test
+    void testLogProbabilitySubnormalP() {
+        final double p = 2.7e-309;
+        TestUtils.assertEquals(Math.log(2) + Math.log(p), BinomialDistribution.of(2, p).logProbability(1),
+            DoubleTolerances.relative(1e-14), "log pmf");
+    }
 }

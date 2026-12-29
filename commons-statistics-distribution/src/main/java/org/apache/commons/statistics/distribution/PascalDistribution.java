@@ -16,8 +16,6 @@
  */
 package org.apache.commons.statistics.distribution;
 
-import org.apache.commons.numbers.combinatorics.BinomialCoefficientDouble;
-import org.apache.commons.numbers.combinatorics.LogBinomialCoefficient;
 import org.apache.commons.numbers.gamma.RegularizedBeta;
 
 /**
@@ -63,9 +61,9 @@ public final class PascalDistribution extends AbstractDiscreteDistribution {
     /** The value of {@code log(p) * n}, where {@code p} is the probability of success
      * and {@code n} is the number of successes, stored for faster computation. */
     private final double logProbabilityOfSuccessByNumOfSuccesses;
-    /** The value of {@code log(1-p)}, where {@code p} is the probability of success,
+    /** The value of {@code log(p)}, where {@code p} is the probability of success,
      * stored for faster computation. */
-    private final double log1mProbabilityOfSuccess;
+    private final double logProbabilityOfSuccess;
     /** The value of {@code p^n}, where {@code p} is the probability of success
      * and {@code n} is the number of successes, stored for faster computation. */
     private final double probabilityOfSuccessPowNumOfSuccesses;
@@ -78,8 +76,8 @@ public final class PascalDistribution extends AbstractDiscreteDistribution {
                                double p) {
         numberOfSuccesses = r;
         probabilityOfSuccess = p;
-        logProbabilityOfSuccessByNumOfSuccesses = Math.log(p) * numberOfSuccesses;
-        log1mProbabilityOfSuccess = Math.log1p(-p);
+        logProbabilityOfSuccess = Math.log(p);
+        logProbabilityOfSuccessByNumOfSuccesses = logProbabilityOfSuccess * numberOfSuccesses;
         probabilityOfSuccessPowNumOfSuccesses = Math.pow(probabilityOfSuccess, numberOfSuccesses);
     }
 
@@ -134,9 +132,7 @@ public final class PascalDistribution extends AbstractDiscreteDistribution {
             // overflow
             return 0.0;
         }
-        return BinomialCoefficientDouble.value(n, numberOfSuccesses - 1) *
-              probabilityOfSuccessPowNumOfSuccesses *
-              Math.pow(1.0 - probabilityOfSuccess, x);
+        return probabilityOfSuccess * Math.exp(logBinomialProbability(n));
     }
 
     /** {@inheritDoc} */
@@ -151,9 +147,24 @@ public final class PascalDistribution extends AbstractDiscreteDistribution {
             // overflow
             return Double.NEGATIVE_INFINITY;
         }
-        return LogBinomialCoefficient.value(n, numberOfSuccesses - 1) +
-              logProbabilityOfSuccessByNumOfSuccesses +
-              log1mProbabilityOfSuccess * x;
+        return logProbabilityOfSuccess + logBinomialProbability(n);
+    }
+
+    /**
+     * Compute the logarithm of the binomial probability of {@code r - 1} successes in
+     * {@code n} trials. The probability of {@code x} failures before the {@code r}-th success
+     * is this value, with {@code n = x + r - 1}, multiplied by the probability of success of
+     * the final trial.
+     *
+     * @param n Number of trials.
+     * @return log(P(r - 1; n, p))
+     */
+    private double logBinomialProbability(int n) {
+        // Note: The overload using the exact means as double-double numbers is slightly more
+        // accurate. It is not used as the means depend on n and cannot be precomputed.
+        // This is a performance choice.
+        return SaddlePointExpansionUtils.logBinomialProbability(numberOfSuccesses - 1, n,
+            probabilityOfSuccess, 1 - probabilityOfSuccess);
     }
 
     /** {@inheritDoc} */

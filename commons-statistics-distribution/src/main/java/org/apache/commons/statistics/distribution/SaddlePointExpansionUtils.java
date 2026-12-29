@@ -220,7 +220,12 @@ final class SaddlePointExpansionUtils {
         } else if (x == 0) {
             return mu;
         }
-        return x * Math.log(x / mu) + mu - x;
+        final double ratio = x / mu;
+        // Avoid overflow of the ratio when mu is sub-normal
+        final double logRatio = ratio == Double.POSITIVE_INFINITY ?
+            Math.log(x) - Math.log(mu) :
+            Math.log(ratio);
+        return x * logRatio + mu - x;
     }
 
     /**
