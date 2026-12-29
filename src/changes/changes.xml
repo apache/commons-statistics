@@ -53,6 +53,13 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="fix" due-to="Naman Singh">
+        "TruncatedNormalDistribution": Fix the quantiles and samples when the range is
+        far above or below the mean of the parent distribution. If far above the mean
+        then switch the inverse CDF to the inverse survival function of the parent to
+        avoid loss of precision as the parent CDF approaches 1. A similar switch
+        is applied far below the mean for the inverse survival function.
+      </action>
       <action dev="aherbert" type="fix" due-to="jahandadirfan">
         "TTest": Fix the two-sample test when neither sampler has any variance.
         When both variances are zero, use n1 + n2 - 2 degrees of freedom. The result
