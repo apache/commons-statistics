@@ -53,6 +53,13 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="fix" due-to="Naman Singh">
+        "PascalDistribution": Fix overflow of the Pascal distribution probability
+        when a large number of successes overflows the binomial coefficient, and
+        the log probability loses precision. Update to use the log binomial
+        probability from the saddle point expansion increasing support for the
+        probability and accuracy for the log probability.
+      </action>
       <action dev="aherbert" type="fix" due-to="w15115">
         "WilcoxonSignedRankTest": Exclude tied zero differences from tie correction
         to avoid double counting tied zeros. Fixes NaN generated from a negative
