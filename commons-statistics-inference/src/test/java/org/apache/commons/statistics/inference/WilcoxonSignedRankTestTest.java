@@ -52,7 +52,7 @@ class WilcoxonSignedRankTestTest {
     @ParameterizedTest
     @MethodSource
     void testTieCorrection(double[] data, double c) {
-        TestUtils.assertRelativelyEquals(c, WilcoxonSignedRankTest.calculateTieCorrection(data), 1e-14, "tie correction");
+        TestUtils.assertRelativelyEquals(c, WilcoxonSignedRankTest.calculateTieCorrection(data, 0), 1e-14, "tie correction");
     }
 
     static Stream<Arguments> testTieCorrection() {
@@ -521,6 +521,35 @@ class WilcoxonSignedRankTestTest {
         ));
 
         return builder.build();
+    }
+
+    @Test
+    void testMultipleZerosExcludeZeroTiesFromVariance() {
+        final WilcoxonSignedRankTest test = WilcoxonSignedRankTest.withDefaults();
+        // 20 zeros and 1 positive difference: previously zero ties produced negative variance and NaN p-value
+        final double[] manyZeros = new double[21];
+        manyZeros[20] = 1.0;
+        final WilcoxonSignedRankTest.Result r1 = test.test(manyZeros);
+        Assertions.assertEquals(21.0, r1.getStatistic());
+        Assertions.assertTrue(r1.hasZeroValues());
+        Assertions.assertFalse(r1.hasTiedValues());
+        TestUtils.assertProbability(0.34090381592813035, r1.getPValue(), 4 * Math.ulp(1.0), "many zeros p-value");
+
+        // 3 zeros and 3 distinct non-zero differences
+        final double[] zDistinct = {0, 0, 0, -1, 2, 3};
+        final WilcoxonSignedRankTest.Result r2 = test.test(zDistinct);
+        Assertions.assertEquals(11.0, r2.getStatistic());
+        Assertions.assertTrue(r2.hasZeroValues());
+        Assertions.assertFalse(r2.hasTiedValues());
+        TestUtils.assertProbability(0.49412454440926384, r2.getPValue(), 4 * Math.ulp(1.0), "3 zeros distinct p-value");
+
+        // 3 zeros and tied non-zero differences
+        final double[] zTied = {0, 0, 0, -1, 1, 2};
+        final WilcoxonSignedRankTest.Result r3 = test.test(zTied);
+        Assertions.assertEquals(10.5, r3.getStatistic());
+        Assertions.assertTrue(r3.hasZeroValues());
+        Assertions.assertTrue(r3.hasTiedValues());
+        TestUtils.assertProbability(0.5675510167281038, r3.getPValue(), 4 * Math.ulp(1.0), "3 zeros tied p-value");
     }
 
     /**

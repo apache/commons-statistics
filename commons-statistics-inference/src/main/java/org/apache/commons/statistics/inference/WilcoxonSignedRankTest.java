@@ -344,7 +344,7 @@ public final class WilcoxonSignedRankTest {
         final double wPlus = calculateW(x, ranks);
 
         // Exact p has strict requirements for no zeros, no ties
-        final double c = calculateTieCorrection(ranks);
+        final double c = calculateTieCorrection(ranks, zeros);
         final boolean tiedValues = c != 0;
 
         final int n = z.length;
@@ -452,11 +452,28 @@ public final class WilcoxonSignedRankTest {
      * @return the tie correction
      */
     static double calculateTieCorrection(double[] ranks) {
+        return calculateTieCorrection(ranks, 0);
+    }
+
+    /**
+     * Calculate the tie correction starting at the specified sorted rank index.
+     * Destructively modifies ranks (by sorting).
+     * <pre>
+     * c = sum(t^3 - t)
+     * </pre>
+     * <p>where t is the size of each group of tied observations.
+     *
+     * @param ranks Ranks
+     * @param zeros Count of number of zeros (excluded from tie correction as their ranks are dropped)
+     * @return the tie correction
+     */
+    static double calculateTieCorrection(double[] ranks, int zeros) {
         double c = 0;
         int ties = 1;
         Arrays.sort(ranks);
         double last = Double.NaN;
-        for (final double rank : ranks) {
+        for (int i = zeros; i < ranks.length; i++) {
+            final double rank = ranks[i];
             // Deliberate use of equals
             if (last == rank) {
                 // Extend the tied group
