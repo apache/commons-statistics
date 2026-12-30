@@ -129,4 +129,29 @@ class FoldedNormalDistributionTest extends BaseContinuousDistributionTest {
         // The inverse is found using the CDF
         TestUtils.assertEquals(x, dist.inverseCumulativeProbability(expected), DoubleTolerances.relative(1e-8));
     }
+
+    /**
+     * Test the variance. This approaches sigma^2 when {@code |mu| >> sigma}.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        // Computed using Python mpmath (500 digits):
+        // mean = s * sqrt(2/pi) * exp(-mu^2 / (2 s^2)) + mu * erf(mu / (s * sqrt(2)))
+        // mu^2 + s^2 - mean^2
+        "1e-3, 1, 0.36338059101254018607",
+        "0.5, 2, 1.5427286278936285962",
+        "1, 1, 0.63897224709226432379",
+        "-1, 1, 0.63897224709226432379",
+        "3, 1, 0.995413564027739164",
+        "8, 1, 0.99999999999999758392",
+        "100, 0.01, 1.0e-4",
+        "1e4, 0.01, 1.0e-4",
+        "-1e4, 0.01, 1.0e-4",
+        "1e9, 1, 1.0",
+        "1e200, 3, 9.0",
+    })
+    void testVariance(double mu, double sigma, double expected) {
+        TestUtils.assertEquals(expected, FoldedNormalDistribution.of(mu, sigma).getVariance(),
+            DoubleTolerances.relative(5e-13));
+    }
 }
