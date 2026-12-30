@@ -53,6 +53,19 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="fix" due-to="Poorav Rastogi">
+        "LogUniformDistribution": Fix distribution on a narrow range
+        where the difference log(a) - log(b) cancels. Switch to alternate
+        forms to compute the log ratio. Increases accuracy of PDF, CDF, SF
+        and moments. Avoids negative variance and mean outside the range
+        for small ranges.
+      </action>
+      <action dev="aherbert" type="fix" due-to="Poorav Rastogi">
+        "NakagamiDistribution": Fix overflow of the probability density
+        (shape above approximately 143) by using the regularized gamma derivative.
+        When the intermediate has lost precision switch to the exponential of
+        the log density.
+      </action>
       <action dev="aherbert" type="fix" due-to="Naman Singh">
         "PascalDistribution": Fix overflow of the Pascal distribution probability
         when a large number of successes overflows the binomial coefficient, and
