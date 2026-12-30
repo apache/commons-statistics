@@ -172,4 +172,33 @@ class NakagamiDistributionTest extends BaseContinuousDistributionTest {
                     -1231.59503633469740, -2779.17120289267450})
         );
     }
+
+    /**
+     * Test the density when {@code gamma(mu)}, {@code mu^mu} or {@code omega^mu} are
+     * not representable, or {@code x^2} underflows or overflows.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        // Computed using Python mpmath (500 digits):
+        // 2 * exp(m*log(m/w) - loggamma(m) + (2*m-1)*log(x) - m*x*x/w)
+        "100, 0.01, 0.01, 7.8837321201009584195e-155",
+        "100, 1e-4, 0.01, 797.21993618294270468",
+        "142, 1, 1, 9.5023137602813535872",
+        "145, 1, 1, 9.6022822714954275758",
+        "175, 1, 0.9, 0.31201796265358723019",
+        "175, 1, 1, 10.549995615811908091",
+        "175, 1, 1.1, 0.32283245550927690351",
+        "305.25, 25.25, 5, 2.7456065777048124574",
+        "1000, 0.75, 0.86, 26.623265930313780667",
+        "1e6, 2, 1.414, 539.11563940429112061",
+        "0.5, 1, 1e-170, 0.79788456080286535588",
+        "0.75, 2, 1e-160, 7.8211326354648225418e-81",
+        // x^2 overflows
+        "0.5, 1, 1e200, 0",
+        "175, 1, 1e300, 0",
+    })
+    void testAdditionalDensity(double mu, double omega, double x, double expected) {
+        final NakagamiDistribution dist = NakagamiDistribution.of(mu, omega);
+        testDensity(dist, new double[] {x}, new double[] {expected}, createRelTolerance(5e-13));
+    }
 }
