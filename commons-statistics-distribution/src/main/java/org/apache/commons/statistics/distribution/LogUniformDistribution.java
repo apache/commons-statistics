@@ -58,7 +58,7 @@ public final class LogUniformDistribution extends AbstractContinuousDistribution
         this.upper = upper;
         logA = Math.log(lower);
         logB = Math.log(upper);
-        logBmLogA = logB - logA;
+        logBmLogA = logRatio(upper, lower);
         logLogBmLogA = Math.log(logBmLogA);
     }
 
@@ -113,7 +113,7 @@ public final class LogUniformDistribution extends AbstractContinuousDistribution
         if (x >= upper) {
             return 1;
         }
-        return (Math.log(x) - logA) / logBmLogA;
+        return logRatio(x, lower) / logBmLogA;
     }
 
     /** {@inheritDoc} */
@@ -125,7 +125,7 @@ public final class LogUniformDistribution extends AbstractContinuousDistribution
         if (x >= upper) {
             return 0;
         }
-        return (logB - Math.log(x)) / logBmLogA;
+        return logRatio(upper, x) / logBmLogA;
     }
 
     /** {@inheritDoc} */
@@ -164,12 +164,44 @@ public final class LogUniformDistribution extends AbstractContinuousDistribution
      */
     @Override
     public double getVariance() {
+        if (logBmLogA < 1) {
+            return varianceNarrowRange();
+        }
         // Compute u_2 via a stabilising rearrangement:
         // https://docs.scipy.org/doc/scipy/tutorial/stats/continuous_loguniform.html
         final double a = lower;
         final double b = upper;
         final double d = -logBmLogA;
         return (a - b) * (a * (d - 2) + b * (d + 2)) / (2 * d * d);
+    }
+
+    /**
+     * Compute the variance when {@code log(b/a) < 1}. The standard formula is a
+     * difference of terms that are almost equal.
+     *
+     * <p>Using {@code h = log(b/a) / 2} the variance is:
+     * <pre>
+     * ab * sinh(h)/h * (cosh(h) - sinh(h)/h)
+     * </pre>
+     *
+     * <p>The last term is computed using the power series
+     * {@code sum_{n>=1} 2n h^(2n) / (2n+1)!}.
+     *
+     * @return the variance
+     */
+    private double varianceNarrowRange() {
+        final double h = 0.5 * logBmLogA;
+        final double h2 = h * h;
+        // Sum to h^14. The next term is relatively 1e-18 when h = 0.5.
+        double s = 14.0 / 1307674368000L;
+        s = s * h2 + 12.0 / 6227020800L;
+        s = s * h2 + 10.0 / 39916800;
+        s = s * h2 + 8.0 / 362880;
+        s = s * h2 + 6.0 / 5040;
+        s = s * h2 + 4.0 / 120;
+        s = s * h2 + 2.0 / 6;
+        // Multiply small terms first to avoid overflow of ab
+        return lower * (s * h2) * (Math.sinh(h) / h) * upper;
     }
 
     /**
@@ -192,6 +224,18 @@ public final class LogUniformDistribution extends AbstractContinuousDistribution
     @Override
     public double getSupportUpperBound() {
         return upper;
+    }
+
+    /**
+     * Compute {@code log(y / x)}. This avoids cancellation when the values are close.
+     *
+     * @param y Value y ({@code y >= x})
+     * @param x Value x (strictly positive)
+     * @return log(y / x)
+     */
+    private static double logRatio(double y, double x) {
+        // Note: y - x is exact when y <= 2x
+        return y * 0.5 <= x ? Math.log1p((y - x) / x) : Math.log(y) - Math.log(x);
     }
 
     /**
