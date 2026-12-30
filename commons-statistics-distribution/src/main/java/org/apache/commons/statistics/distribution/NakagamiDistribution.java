@@ -16,7 +16,6 @@
  */
 package org.apache.commons.statistics.distribution;
 
-import org.apache.commons.numbers.gamma.Gamma;
 import org.apache.commons.numbers.gamma.GammaRatio;
 import org.apache.commons.numbers.gamma.LogGamma;
 import org.apache.commons.numbers.gamma.RegularizedGamma;
@@ -47,8 +46,6 @@ public final class NakagamiDistribution extends AbstractContinuousDistribution {
     private final double mu;
     /** The scale parameter. */
     private final double omega;
-    /** Density prefactor. */
-    private final double densityPrefactor;
     /** Log density prefactor. */
     private final double logDensityPrefactor;
     /** Cached value for inverse probability function. */
@@ -64,7 +61,6 @@ public final class NakagamiDistribution extends AbstractContinuousDistribution {
                                  double omega) {
         this.mu = mu;
         this.omega = omega;
-        densityPrefactor = 2.0 * Math.pow(mu, mu) / (Gamma.value(mu) * Math.pow(omega, mu));
         logDensityPrefactor = Constants.LN_TWO + Math.log(mu) * mu - LogGamma.value(mu) - Math.log(omega) * mu;
         final double v = GammaRatio.delta(mu, 0.5);
         mean = Math.sqrt(omega / mu) / v;
@@ -119,7 +115,14 @@ public final class NakagamiDistribution extends AbstractContinuousDistribution {
             return 0;
         }
 
-        return densityPrefactor * Math.pow(x, 2 * mu - 1) * Math.exp(-mu * x * x / omega);
+        // Use the gamma density of y = mu * x^2 / omega, scaled by dy/dx = 2 * y / x.
+        // This avoids overflow of gamma(mu) and mu^mu.
+        final double y = mu * x * x / omega;
+        if (y < Double.MIN_NORMAL || y > Double.MAX_VALUE) {
+            // x^2 has lost precision, is zero, or has overflowed
+            return Math.exp(logDensity(x));
+        }
+        return RegularizedGamma.P.derivative(mu, y) * 2 * (y / x);
     }
 
     /** {@inheritDoc} */
