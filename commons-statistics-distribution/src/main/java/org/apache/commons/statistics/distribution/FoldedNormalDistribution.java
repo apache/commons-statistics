@@ -130,7 +130,9 @@ public abstract class FoldedNormalDistribution extends AbstractContinuousDistrib
             if (x <= 0) {
                 return 0;
             }
-            return 0.5 * (Erf.value((x - mu) / sigmaSqrt2) + Erf.value((x + mu) / sigmaSqrt2));
+            // P(-x < Z < x) for the parent normal distribution.
+            // The difference is computed in the tail when x is far below |mu|.
+            return 0.5 * ErfDifference.value((-x - mu) / sigmaSqrt2, (x - mu) / sigmaSqrt2);
         }
 
         @Override
