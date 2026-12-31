@@ -54,6 +54,17 @@ If the output is not quite correct, check for invisible trailing spaces!
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
       <action dev="aherbert" type="fix" due-to="Poorav Rastogi">
+        "TriangularDistribution": Change the CDF and SF when the mode is at the
+        limit of the support to sum from the mode avoiding computation
+        of 1-p for p close to 1. Apply the same approach in the inverse
+        functions.
+      </action>
+      <action dev="aherbert" type="fix" due-to="jahandadirfan">
+        "BinomialConfidenceInterval": Fix the WILSON_SCORE method to set the
+        interval for the lower limit to 0 when x=0 and 1 when x=n to avoid rounding
+        errors exceeding the [0, 1] interval.
+      </action>
+      <action dev="aherbert" type="fix" due-to="Poorav Rastogi">
         "TriangularDistribution": Fix the variance when the range is narrow
         and far from zero. Use distances from the mode to avoids generating zero
         or negative variance from cancellation of terms in the definition formula.
