@@ -16,6 +16,7 @@
  */
 package org.apache.commons.statistics.interval;
 
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import java.util.stream.Stream.Builder;
 import org.junit.jupiter.api.Assertions;
@@ -100,7 +101,8 @@ class BinomialConfidenceIntervalTest {
         add(builder, method, 10, 10, 0.05, 0.7224672001371106, 1.0, 1e-15);
         add(builder, method, 10, 3, 0.05, 0.10779126740630104, 0.6032218525388546, 1e-15);
         add(builder, method, 400, 20, 0.05, 0.03259742983714725, 0.07596363506371961, 1e-15);
-        add(builder, method, 19436, 0, 0.05, 1.3552527156068805e-20, 0.00019760751798472573, 1e-15);
+        // Note: Java implementation sets the exact limits when x=0 or n to 0 or 1 respectively
+        add(builder, method, 19436, 0, 0.05, /*1.3552527156068805e-20*/ 0, 0.00019760751798472573, 1e-15);
         method = BinomialConfidenceInterval.JEFFREYS;
         // Note: Java implementation sets limits when x=0 or n to 0 or 1 respectively
         add(builder, method, 10, 0, 0.05, /*4.7890433157581984e-05*/ 0, 0.21719626750921053, 1e-14);
@@ -129,6 +131,34 @@ class BinomialConfidenceIntervalTest {
         add(builder, method, 400, 20, 0.05, 0.03218289448554276, 0.0763781704153241, 1e-15);
         add(builder, method, 19436, 0, 0.05, 0.0, 0.00023852647189663768, 1e-15);
         return builder.build();
+    }
+
+    /**
+     * Test the limit is exact when all the trials are failures (x=0) or successes (x=n), and
+     * that the interval is within [0, 1].
+     */
+    @ParameterizedTest
+    @EnumSource
+    void testIntervalLimits(BinomialConfidenceInterval method) {
+        for (final double alpha : new double[] {1e-300, 1e-10, 0.01, 0.05, 0.5, 0.99, Math.nextDown(1.0)}) {
+            for (final int n : new int[] {1, 2, 3, 10, 38, 77, 1000, 19436, Integer.MAX_VALUE}) {
+                for (final int x : new int[] {0, 1, n - 1, n}) {
+                    final Interval i = method.fromErrorRate(n, x, alpha);
+                    final double lower = i.getLowerBound();
+                    final double upper = i.getUpperBound();
+                    final Supplier<String> msg = () -> String.format("n=%d, x=%d, alpha=%s: [%s, %s]",
+                        n, x, alpha, lower, upper);
+                    Assertions.assertTrue(0 <= lower && lower <= 1, msg);
+                    Assertions.assertTrue(0 <= upper && upper <= 1, msg);
+                    if (x == 0) {
+                        Assertions.assertEquals(0.0, lower, msg);
+                    }
+                    if (x == n) {
+                        Assertions.assertEquals(1.0, upper, msg);
+                    }
+                }
+            }
+        }
     }
 
     private static void add(Builder<Arguments> builder, BinomialConfidenceInterval method,
