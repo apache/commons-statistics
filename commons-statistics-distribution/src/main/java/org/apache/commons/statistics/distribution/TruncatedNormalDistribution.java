@@ -69,9 +69,14 @@ public final class TruncatedNormalDistribution extends AbstractContinuousDistrib
      * STATISTICS-55.
      */
     private static final double REJECTION_THRESHOLD = 0.2;
-    /** Limit on the range multiplied by the largest bound (or 1 if above) to compute the moments
-     * using numerical integration. Below this limit the relative error of the integral is under 3e-14. */
-    private static final double NARROW_RANGE = 2;
+    /** Limit on the range multiplied by the largest bound (or at least {@link #NARROW_MIN_BOUND})
+     * to compute the moments using numerical integration. The variance from either method has a
+     * similar error at this limit. This was measured using a sliding window [a, b] of
+     * different widths across the standard normal distribution. */
+    private static final double NARROW_RANGE = 8;
+    /** Minimum for the largest bound when testing for a narrow range. Below this
+     * the limit is a fixed width of 1.6. */
+    private static final double NARROW_MIN_BOUND = 5;
     /** Positive nodes of the 10-point Gauss-Legendre rule on [-1, 1]. */
     private static final double[] GL_X = {
         0.14887433898163122, 0.4333953941292472, 0.6794095682990244,
@@ -644,7 +649,7 @@ public final class TruncatedNormalDistribution extends AbstractContinuousDistrib
      * @return true if narrow
      */
     private static boolean isNarrow(double a, double b) {
-        return (b - a) * Math.max(1, Math.max(Math.abs(a), Math.abs(b))) < NARROW_RANGE;
+        return (b - a) * Math.max(NARROW_MIN_BOUND, Math.max(Math.abs(a), Math.abs(b))) < NARROW_RANGE;
     }
 
     /**
