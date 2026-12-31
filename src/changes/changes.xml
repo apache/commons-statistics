@@ -54,6 +54,15 @@ If the output is not quite correct, check for invisible trailing spaces!
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
       <action dev="aherbert" type="fix" due-to="Poorav Rastogi">
+        "TriangularDistribution": Fix the variance when the range is narrow
+        and far from zero. Use distances from the mode to avoids generating zero
+        or negative variance from cancellation of terms in the definition formula.
+      </action>
+      <action dev="aherbert" type="fix" due-to="Poorav Rastogi">
+        "FoldedNormalDistribution": Fix the cancellation in the variance
+        when mu is much larger than sigma.
+      </action>
+      <action dev="aherbert" type="fix" due-to="Poorav Rastogi">
         "FoldedNormalDistribution": Fix the CDF to use the Erf difference
         instead of adding two Erf values. This avoids cancellation when the
         observed x is far below the mean and increases accuracy. Fixes the
