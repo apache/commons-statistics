@@ -112,7 +112,12 @@ public abstract class TDistribution extends AbstractContinuousDistribution {
         /** The threshold for the density function where the
          * power function base minus 1 is close to zero. */
         private static final double CLOSE_TO_ZERO = 0.25;
+        /** Threshold to avoid overflow of t^2. Above this {@code v + t^2 == t^2} as v is
+         * below the limit to switch to a normal distribution. */
+        private static final double LARGE_T = 0x1.0p500;
 
+        /** sqrt(v). */
+        private final double rootV;
         /** -(v + 1) / 2, where v = degrees of freedom. */
         private final double mvp1Over2;
         /** Density normalisation factor, sqrt(v) * beta(1/2, v/2), where v = degrees of freedom. */
@@ -132,7 +137,8 @@ public abstract class TDistribution extends AbstractContinuousDistribution {
             super(degreesOfFreedom);
 
             mvp1Over2 = -0.5 * (degreesOfFreedom + 1);
-            densityNormalisation = Math.sqrt(degreesOfFreedom) * Beta.value(0.5, degreesOfFreedom / 2);
+            rootV = Math.sqrt(degreesOfFreedom);
+            densityNormalisation = rootV * Beta.value(0.5, degreesOfFreedom / 2);
             logDensityNormalisation = 0.5 * Math.log(degreesOfFreedom) + LogBeta.value(0.5, degreesOfFreedom / 2);
             mean = degreesOfFreedom > 1 ? 0 : Double.NaN;
             this.variance = variance;
@@ -160,6 +166,9 @@ public abstract class TDistribution extends AbstractContinuousDistribution {
             // ------------------- * (1 + t^2/v)
             // sqrt(v) B(1/2, v/2)
 
+            if (Math.abs(x) > LARGE_T) {
+                return Math.pow(rootV / Math.abs(x), getDegreesOfFreedom() + 1) / densityNormalisation;
+            }
             final double t2OverV = x * x / getDegreesOfFreedom();
             if (t2OverV < CLOSE_TO_ZERO) {
                 // Avoid power function when the base is close to 1
@@ -170,6 +179,9 @@ public abstract class TDistribution extends AbstractContinuousDistribution {
 
         @Override
         public double logDensity(double x) {
+            if (Math.abs(x) > LARGE_T) {
+                return (Math.log(Math.abs(x)) - Math.log(rootV)) * 2 * mvp1Over2 - logDensityNormalisation;
+            }
             return Math.log1p(x * x / getDegreesOfFreedom()) * mvp1Over2 - logDensityNormalisation;
         }
 
@@ -193,7 +205,11 @@ public abstract class TDistribution extends AbstractContinuousDistribution {
 
             final double t2 = x * x;
             final double z;
-            if (v < 2 * t2) {
+            if (Math.abs(x) > LARGE_T) {
+                // x(t) -> 0. Use the first term of the power series:
+                // I[x](a,b) = x^a / (a B(a, b))
+                z = Math.pow(rootV / Math.abs(x), v) / (rootV * densityNormalisation);
+            } else if (v < 2 * t2) {
                 z = RegularizedBeta.value(v / (v + t2), v / 2, 0.5) / 2;
             } else {
                 z = RegularizedBeta.complement(t2 / (v + t2), 0.5, v / 2) / 2;
