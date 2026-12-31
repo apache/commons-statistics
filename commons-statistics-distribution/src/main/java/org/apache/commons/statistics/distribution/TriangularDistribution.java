@@ -221,7 +221,11 @@ public final class TriangularDistribution extends AbstractContinuousDistribution
      */
     @Override
     public double getVariance() {
-        return (a * a + b * b + c * c - a * b - a * c - b * c) / 18;
+        // Use the distances from the mode to avoid cancellation of the squares
+        // when the limits are close together and far from zero.
+        final double u = c - a;
+        final double v = b - c;
+        return (u * u + u * v + v * v) / 18;
     }
 
     /**

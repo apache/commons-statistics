@@ -80,7 +80,14 @@ class TriangularDistributionTest extends BaseContinuousDistributionTest {
         return Stream.of(
             Arguments.of(0, 0.5, 1.0, 0.5, 1 / 24.0),
             Arguments.of(0, 1, 1, 2 / 3.0, 1 / 18.0),
-            Arguments.of(-3, 2, 12, 3 + (2 / 3.0), 175 / 18.0)
+            Arguments.of(-3, 2, 12, 3 + (2 / 3.0), 175 / 18.0),
+            // Narrow range far from zero.
+            // The variance is the same as when the lower limit is zero.
+            Arguments.of(0, 0.25, 1, 1.25 / 3, 0.8125 / 18),
+            Arguments.of(1e8, 1e8 + 0.25, 1e8 + 1, (3e8 + 1.25) / 3, 0.8125 / 18),
+            Arguments.of(-1e8, -1e8 + 0.25, -1e8 + 1, (-3e8 + 1.25) / 3, 0.8125 / 18),
+            Arguments.of(1e12, 1e12, 1e12 + 1, (3e12 + 1) / 3, 1 / 18.0),
+            Arguments.of(1e12, 1e12 + 1, 1e12 + 1, (3e12 + 2) / 3, 1 / 18.0)
         );
     }
 
