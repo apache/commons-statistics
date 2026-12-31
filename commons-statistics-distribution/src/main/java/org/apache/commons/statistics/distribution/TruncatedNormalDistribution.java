@@ -69,6 +69,19 @@ public final class TruncatedNormalDistribution extends AbstractContinuousDistrib
      * STATISTICS-55.
      */
     private static final double REJECTION_THRESHOLD = 0.2;
+    /** Limit on the range multiplied by the largest bound (or 1 if above) to compute the moments
+     * using numerical integration. Below this limit the relative error of the integral is under 3e-14. */
+    private static final double NARROW_RANGE = 2;
+    /** Positive nodes of the 10-point Gauss-Legendre rule on [-1, 1]. */
+    private static final double[] GL_X = {
+        0.14887433898163122, 0.4333953941292472, 0.6794095682990244,
+        0.8650633666889845, 0.9739065285171717
+    };
+    /** Weights of the 10-point Gauss-Legendre rule for the nodes {@link #GL_X}. */
+    private static final double[] GL_W = {
+        0.29552422471475287, 0.26926671930999635, 0.21908636251598204,
+        0.1494513491505806, 0.06667134430868814
+    };
 
     /** Parent normal distribution. */
     private final NormalDistribution parentNormal;
@@ -430,9 +443,8 @@ public final class TruncatedNormalDistribution extends AbstractContinuousDistrib
     // At large z the erfcx function is computable but exp(-0.5*z*z) and
     // erfc(z) are zero. Use of these formulas allows computation of the
     // mean and variance for the usable range of the truncated distribution
-    // (cdf(a, b) != 0). The variance is not accurate when it approaches
-    // machine epsilon (2^-52) at extremely narrow truncations and the
-    // computation -> 0.
+    // (cdf(a, b) != 0). They are not accurate at narrow truncations
+    // where terms cancel. These use numerical integration.
     //
     // See: https://github.com/cossio/TruncatedNormal.jl
 
@@ -460,6 +472,9 @@ public final class TruncatedNormalDistribution extends AbstractContinuousDistrib
         // a < b
         // 0 < b
 
+        if (isNarrow(a, b)) {
+            return narrowMoments(a, b)[0];
+        }
         if (a <= -MAX_X) {
             // No truncation
             return 0;
@@ -486,11 +501,8 @@ public final class TruncatedNormalDistribution extends AbstractContinuousDistrib
             // Opposite signs
             m = ROOT_2_PI * -Math.expm1(-dx) * Math.exp(-0.5 * a * a) / ErfDifference.value(a / ROOT2, b / ROOT2);
         } else {
+            // Not zero as dx >= 1 when the range is not narrow
             final double z = Math.exp(-dx) * Erfcx.value(b / ROOT2) - Erfcx.value(a / ROOT2);
-            if (z == 0) {
-                // Occurs when a and b have large magnitudes and are very close
-                return (a + b) * 0.5;
-            }
             m = ROOT_2_PI * Math.expm1(-dx) / z;
         }
 
@@ -555,8 +567,7 @@ public final class TruncatedNormalDistribution extends AbstractContinuousDistrib
         // approximation is a compromise. Also note it will not
         // correct computation when (b-a) is small and is far from 0.
         // Thus the second moment is left to be inaccurate for
-        // small ranges (b-a) and the variance -> 0 when the true
-        // variance is close to or below machine epsilon.
+        // small ranges (b-a). These use numerical integration.
 
         double m;
 
@@ -598,6 +609,9 @@ public final class TruncatedNormalDistribution extends AbstractContinuousDistrib
         if (a == b) {
             return 0;
         }
+        if (isNarrow(a, b)) {
+            return narrowMoments(a, b)[1];
+        }
 
         final double m1 = moment1(a, b);
         double m2 = moment2(a, b);
@@ -620,5 +634,48 @@ public final class TruncatedNormalDistribution extends AbstractContinuousDistrib
         }
 
         return variance;
+    }
+
+    /**
+     * Test if the range is too narrow to compute the moments without cancellation.
+     *
+     * @param a Lower bound
+     * @param b Upper bound
+     * @return true if narrow
+     */
+    private static boolean isNarrow(double a, double b) {
+        return (b - a) * Math.max(1, Math.max(Math.abs(a), Math.abs(b))) < NARROW_RANGE;
+    }
+
+    /**
+     * Compute the mean and variance of the truncated standard normal distribution on a
+     * narrow range.
+     *
+     * <p>Integrates the moments around the middle of the range. These are the same size as
+     * the range so there is no cancellation.
+     *
+     * @param a Lower bound
+     * @param b Upper bound
+     * @return the mean and variance
+     */
+    private static double[] narrowMoments(double a, double b) {
+        // For x = c + t the PDF is proportional to exp(-c*t - t*t/2) with t in [-h, h]
+        final double h = 0.5 * (b - a);
+        final double c = 0.5 * (a + b);
+        double s0 = 0;
+        double s1 = 0;
+        double s2 = 0;
+        for (int i = 0; i < GL_X.length; i++) {
+            final double x = GL_X[i];
+            final double t = h * x;
+            final double w = GL_W[i] * Math.exp(-0.5 * t * t);
+            final double lo = w * Math.exp(c * t);
+            final double hi = w * Math.exp(-c * t);
+            s0 += hi + lo;
+            s1 += x * (hi - lo);
+            s2 += x * x * (hi + lo);
+        }
+        final double m1 = s1 / s0;
+        return new double[] {c + h * m1, h * h * (s2 / s0 - m1 * m1)};
     }
 }
