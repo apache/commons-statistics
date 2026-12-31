@@ -89,7 +89,8 @@ public abstract class FoldedNormalDistribution extends AbstractContinuousDistrib
 
             final double a = mu / sigmaSqrt2;
             mean = sigma * Constants.ROOT_TWO_DIV_PI * Math.exp(-a * a) + mu * Erf.value(a);
-            this.variance = mu * mu + sigma * sigma - mean * mean;
+            // Factor mu^2 - mean^2 to avoid cancellation when |mu| >> sigma
+            this.variance = (mu + mean) * (mu - mean) + sigma * sigma;
         }
 
         @Override
