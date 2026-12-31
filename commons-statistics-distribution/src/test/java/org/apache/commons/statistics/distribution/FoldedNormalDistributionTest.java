@@ -21,6 +21,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
@@ -104,5 +105,28 @@ class FoldedNormalDistributionTest extends BaseContinuousDistributionTest {
                                 new double[] {0, 10},
                                 new double[] {1.0, 0.0},
                                 DoubleTolerances.equals());
+    }
+
+    /**
+     * Test the CDF when x is many standard deviations below the absolute mean.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        // Computed using Python mpmath (500 digits):
+        // (erf((x - mu) / (s * sqrt(2))) + erf((x + mu) / (s * sqrt(2)))) / 2
+        "10, 1, 5, 2.8665157187919391167e-7",
+        "10, 1, 2, 6.2209605742717841058e-16",
+        "10, 1, 1, 1.1285884040431810732e-19",
+        "-10, 1, 2, 6.2209605742717841058e-16",
+        "50, 4, 15, 1.0667637375474858003e-18",
+        "12.5, 0.5, 3, 8.5272239526309765105e-81",
+        "3, 0.25, 1, 6.2209605742717841235e-16",
+        "1, 2, 0.5, 0.17466632194020807643",
+    })
+    void testCumulativeProbabilityLowerTail(double mu, double sigma, double x, double expected) {
+        final FoldedNormalDistribution dist = FoldedNormalDistribution.of(mu, sigma);
+        TestUtils.assertEquals(expected, dist.cumulativeProbability(x), DoubleTolerances.relative(5e-13));
+        // The inverse is found using the CDF
+        TestUtils.assertEquals(x, dist.inverseCumulativeProbability(expected), DoubleTolerances.relative(1e-8));
     }
 }
