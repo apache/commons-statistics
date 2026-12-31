@@ -53,6 +53,10 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="fix">
+        "BinomialConfidenceInterval": Fix the CLOPPER_PEARSON method to avoid cancellation
+        in the upper limit when x=0 and n is large.
+      </action>
       <action dev="aherbert" type="fix" due-to="Poorav Rastogi">
         "TriangularDistribution": Change the CDF and SF when the mode is at the
         limit of the support to sum from the mode avoiding computation

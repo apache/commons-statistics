@@ -115,15 +115,16 @@ class BinomialConfidenceIntervalTest {
         add(builder, method, 10, 10, 0.05, 0.6915028921812392, 1, 1e-15);
         add(builder, method, 10, 3, 0.05, 0.06673951117773447, 0.6524528500599972, 1e-15);
         add(builder, method, 400, 20, 0.05, 0.030805241143265938, 0.07616697275514255, 1e-15);
-        // proportion_confint does not match this implementation.
-        // Computed using code from Wikipedia:
-        // from scipy.stats import beta
-        // import numpy as np
-        // k = 0
-        // n = 19436
-        // alpha = 0.05
-        // p_u, p_o = beta.ppf([alpha / 2, 1 - alpha / 2], [k, k + 1], [n - k + 1, n - k])
-        add(builder, method, 19436, 0, 0.05, 0.0, 0.0001897782161226719, 1e-12);
+        // Upper limit when x=0 is 1 - (alpha/2)^(1/n). This is close to zero for large n.
+        // Computed using mpmath:
+        // from mpmath import mp, mpf, log, expm1
+        // mp.prec = 200
+        // -expm1(log(mpf(alpha) / 2) / n)
+        add(builder, method, 19436, 0, 0.05, 0.0, 0.00018977821612267196, 1e-15);
+        add(builder, method, 1000000, 0, 0.05, 0.0, 3.688872650206489e-6, 1e-15);
+        add(builder, method, 1000000, 0, 1e-10, 0.0, 2.3718716817288722e-5, 1e-15);
+        add(builder, method, Integer.MAX_VALUE, 0, 0.05, 0.0, 1.7177683546503003e-9, 1e-15);
+        add(builder, method, Integer.MAX_VALUE, 0, 0.99, 0.0, 3.2745186082356e-10, 1e-15);
         method = BinomialConfidenceInterval.AGRESTI_COULL;
         add(builder, method, 10, 0, 0.05, 0.0, 0.3208873057505458, 1e-15);
         add(builder, method, 10, 10, 0.05, 0.6791126942494543, 1.0, 1e-15);

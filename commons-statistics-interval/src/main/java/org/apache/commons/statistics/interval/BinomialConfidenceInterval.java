@@ -115,7 +115,8 @@ public enum BinomialConfidenceInterval {
             double upper = 1;
             // Use closed form expressions
             if (x == 0) {
-                upper = 1 - Math.pow(alpha * 0.5, 1.0 / n);
+                // 1 - (alpha/2)^(1/n) without cancellation when n is large
+                upper = -Math.expm1(Math.log(alpha * 0.5) / n);
             } else if (x == n) {
                 lower = Math.pow(alpha * 0.5, 1.0 / n);
             } else {
