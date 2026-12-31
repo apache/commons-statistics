@@ -54,6 +54,12 @@ If the output is not quite correct, check for invisible trailing spaces!
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
       <action dev="aherbert" type="fix" due-to="Poorav Rastogi">
+        "FoldedNormalDistribution": Fix the CDF to use the Erf difference
+        instead of adding two Erf values. This avoids cancellation when the
+        observed x is far below the mean and increases accuracy. Fixes the
+        inverse CDF at very small p-values.
+      </action>
+      <action dev="aherbert" type="fix" due-to="Poorav Rastogi">
         "LogUniformDistribution": Fix distribution on a narrow range
         where the difference log(a) - log(b) cancels. Switch to alternate
         forms to compute the log ratio. Increases accuracy of PDF, CDF, SF
