@@ -141,8 +141,13 @@ public final class TriangularDistribution extends AbstractContinuousDistribution
             return cdfMode;
         }
         if (x < b) {
-            final double divident = (b - x) * (b - x);
-            return 1 - (divident / divisor2);
+            final double u = x - c;
+            final double v = b - x;
+            if (u < v) {
+                // Sum positive terms. This avoids cancellation when the result is small.
+                return cdfMode + u * ((b - c) + v) / divisor2;
+            }
+            return 1 - v * v / divisor2;
         }
         return 1;
     }
@@ -156,8 +161,13 @@ public final class TriangularDistribution extends AbstractContinuousDistribution
             return 1;
         }
         if (x < c) {
-            final double divident = (x - a) * (x - a);
-            return 1 - (divident / divisor1);
+            final double u = c - x;
+            final double v = x - a;
+            if (u < v) {
+                // Sum positive terms. This avoids cancellation when the result is small.
+                return sfMode + u * ((c - a) + v) / divisor1;
+            }
+            return 1 - v * v / divisor1;
         }
         if (x == c) {
             return sfMode;
@@ -182,7 +192,12 @@ public final class TriangularDistribution extends AbstractContinuousDistribution
         if (p < cdfMode) {
             return a + Math.sqrt(p * divisor1);
         }
-        return b - Math.sqrt((1 - p) * divisor2);
+        final double v = Math.sqrt((1 - p) * divisor2);
+        final double w = b - c;
+        // When closer to the mode compute the distance from it: w - v == (w^2 - v^2) / (w + v)
+        return v > 0.5 * w ?
+            c + (p - cdfMode) * divisor2 / (w + v) :
+            b - v;
     }
 
     /** {@inheritDoc} */
@@ -197,7 +212,12 @@ public final class TriangularDistribution extends AbstractContinuousDistribution
             return b;
         }
         if (p >= sfMode) {
-            return a + Math.sqrt((1 - p) * divisor1);
+            final double v = Math.sqrt((1 - p) * divisor1);
+            final double w = c - a;
+            // When closer to the mode compute the distance from it: w - v == (w^2 - v^2) / (w + v)
+            return v > 0.5 * w ?
+                c - (p - sfMode) * divisor1 / (w + v) :
+                a + v;
         }
         return b - Math.sqrt(p * divisor2);
     }
