@@ -95,4 +95,31 @@ class TriangularDistributionTest extends BaseContinuousDistributionTest {
         Assertions.assertEquals(mode, dist.getMode());
         Assertions.assertEquals(upper, dist.getSupportUpperBound());
     }
+
+    /**
+     * Test small probabilities when the mode is at, or close to, a limit of the support.
+     * The survival function is tested by reflection.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        // Computed using Python mpmath (60 digits):
+        // 1 - (b - x)^2 / ((b - a) * (b - c))
+        "0, 0, 1, 1e-17, 2.0000000000000001331e-17",
+        "0, 0, 1, 1e-10, 1.9999999999000000729e-10",
+        "0, 0, 1, 0.001, 0.0019990000000000000416",
+        "0, 0, 1, 0.25, 0.4375",
+        "0, 0, 1, 0.75, 0.9375",
+        "0, 0, 20, 1e-09, 9.9999999997500006228e-11",
+        "0, 1e-12, 1, 1e-11, 1.899999999991899881e-11",
+        "-2, -1.5, 2, 1.0, 0.92857142857142857143",
+    })
+    void testProbabilityModeAtLimit(double a, double c, double b, double x, double p) {
+        final DoubleTolerance tol = DoubleTolerances.relative(1e-15);
+        final TriangularDistribution dist = TriangularDistribution.of(a, c, b);
+        TestUtils.assertEquals(p, dist.cumulativeProbability(x), tol);
+        TestUtils.assertEquals(x, dist.inverseCumulativeProbability(p), tol);
+        final TriangularDistribution reflected = TriangularDistribution.of(-b, -c, -a);
+        TestUtils.assertEquals(p, reflected.survivalProbability(-x), tol);
+        TestUtils.assertEquals(-x, reflected.inverseSurvivalProbability(p), tol);
+    }
 }
