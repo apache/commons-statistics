@@ -165,4 +165,44 @@ class TDistributionTest extends BaseContinuousDistributionTest {
         Assertions.assertEquals(t, dist.inverseCumulativeProbability(p));
         Assertions.assertEquals(t, dist.inverseSurvivalProbability(p));
     }
+
+    /**
+     * Test large values where x^2 overflows. The tails of the distribution with a small
+     * degrees of freedom are still computable. The expected values are computed using mpmath.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "0.01, 1e155, 1.3676577617436492e-159, -365.797930172315681, 0.0136765776174364918",
+        "0.01, 1e300, 4.85263285755869955e-306, -703.011517041293671, 4.8526328575586997e-4",
+        "0.5, 1e150, 1.60350487707111455e-226, -519.912039234991747, 3.20700975414222903e-76",
+        "0.5, 1e151, 5.07072765073302857e-228, -523.365916874482816, 1.01414553014660573e-76",
+        "0.5, 1e155, 5.07072765073302865e-234, -537.18142743244709, 1.01414553014660574e-78",
+        "0.5, 1e200, 1.60350487707111457e-301, -692.605921209545174, 3.20700975414222905e-101",
+        "1, 1e151, 3.18309886183790661e-303, -696.525427970051197, 3.18309886183790666e-152",
+        "1.5, 1e120, 5.65627864802436981e-301, -691.34534679791039, 3.77085243201624646e-181",
+        "1.5, 1e155, 1.7886723608334867e-388, -892.821542434889388, 1.19244824055565781e-233",
+    })
+    void testLargeX(double df, double x, double pdf, double logpdf, double cdf) {
+        final TDistribution dist = TDistribution.of(df);
+        for (final double t : new double[] {-x, x}) {
+            Assertions.assertEquals(pdf, dist.density(t), pdf * 1e-13, "pdf");
+            Assertions.assertEquals(logpdf, dist.logDensity(t), Math.abs(logpdf) * 1e-15, "logpdf");
+        }
+        Assertions.assertEquals(cdf, dist.cumulativeProbability(-x), cdf * 1e-13, "cdf");
+        Assertions.assertEquals(cdf, dist.survivalProbability(x), cdf * 1e-13, "sf");
+        Assertions.assertEquals(-x, dist.inverseCumulativeProbability(cdf), x * 1e-11, "icdf");
+        Assertions.assertEquals(x, dist.inverseSurvivalProbability(cdf), x * 1e-11, "isf");
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = {0.01, 1, 42})
+    void testInfiniteX(double df) {
+        final TDistribution dist = TDistribution.of(df);
+        for (final double x : new double[] {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY}) {
+            Assertions.assertEquals(0, dist.density(x));
+            Assertions.assertEquals(Double.NEGATIVE_INFINITY, dist.logDensity(x));
+            Assertions.assertEquals(x > 0 ? 1 : 0, dist.cumulativeProbability(x));
+            Assertions.assertEquals(x > 0 ? 0 : 1, dist.survivalProbability(x));
+        }
+    }
 }
