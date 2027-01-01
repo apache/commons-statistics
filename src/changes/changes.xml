@@ -53,6 +53,10 @@ If the output is not quite correct, check for invisible trailing spaces!
   </properties>
   <body>
     <release version="1.4" date="TBD" description="Adds new features (requires Java 8).">
+      <action dev="aherbert" type="fix" due-to="Poorav Rastogi">
+        "TruncatedNormalDistribution": Switch to using integration when terms in the
+        moments cancel for a narrow truncated range of the parent distribution.
+      </action>
       <action dev="aherbert" type="fix">
         "BinomialConfidenceInterval": Fix the CLOPPER_PEARSON method to avoid cancellation
         in the upper limit when x=0 and n is large.
